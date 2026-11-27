@@ -31,39 +31,28 @@ import androidx.core.content.PermissionChecker
 import com.andrerinas.openheadunit.App
 import com.andrerinas.openheadunit.app.AccPowerState
 import com.andrerinas.openheadunit.app.ActivityLaunchPolicy
-import com.andrerinas.openheadunit.app.BootCompleteReceiver
-import com.andrerinas.openheadunit.app.BootLoopPolicy
 import com.andrerinas.openheadunit.app.BtAutoDisconnectArm
 import com.andrerinas.openheadunit.app.BtAutoDisconnectPolicy
-import com.andrerinas.openheadunit.app.BtAutoStartRearmPolicy
 import com.andrerinas.openheadunit.app.ForegroundServiceTypePolicy
-import com.andrerinas.openheadunit.app.WifiAutoStartReceiver
 import com.andrerinas.openheadunit.connection.wifi.HotspotExitAction
 import com.andrerinas.openheadunit.connection.wifi.UsbSessionQuiescePolicy
-import com.andrerinas.openheadunit.connection.wifi.SettingsScreenPausePolicy
 import com.andrerinas.openheadunit.connection.wifi.WirelessBringUpDeferralPolicy
 import com.andrerinas.openheadunit.connection.wifi.WirelessSleepHold
 import com.andrerinas.openheadunit.connection.wifi.UserExitHotspotPolicy
-import com.andrerinas.openheadunit.main.MainActivity
 import com.andrerinas.openheadunit.R
-import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.zbt.ZbtDaemonReachability
 import com.andrerinas.openheadunit.utils.AppLog
 import com.andrerinas.openheadunit.utils.AppPermissions
 import com.andrerinas.openheadunit.utils.BluetoothAddressSeedPolicy
 import com.andrerinas.openheadunit.utils.CarLauncherManager
 import com.andrerinas.openheadunit.utils.BluetoothHelper
 import com.andrerinas.openheadunit.utils.DummyVpnPolicy
-import com.andrerinas.openheadunit.utils.ToastUtils
 import com.andrerinas.openheadunit.aap.protocol.messages.NightModeEvent
 import com.andrerinas.openheadunit.aap.protocol.proto.MediaPlayback
 import com.andrerinas.openheadunit.decoder.audio.MicRecorder
-import com.andrerinas.openheadunit.connection.AutoConnectHoldPolicy
 import com.andrerinas.openheadunit.connection.CommManager
 import com.andrerinas.openheadunit.connection.ConnectionArbiter
 import com.andrerinas.openheadunit.connection.ConnectionPriorityPolicy
-import com.andrerinas.openheadunit.connection.ConnectionStage
 import com.andrerinas.openheadunit.connection.ConnectionStageTracker
-import com.andrerinas.openheadunit.connection.carkey.CarKeysManager
 import com.andrerinas.openheadunit.connection.wifi.NetworkDiscovery
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.MediaMetadataCompat
@@ -80,22 +69,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import com.andrerinas.openheadunit.contract.SessionStateIntent
 import android.app.NotificationManager
 import android.graphics.PixelFormat
 import android.view.View
 import android.view.WindowManager
-import com.andrerinas.openheadunit.connection.self.SelfLauncherManager
-import com.andrerinas.openheadunit.connection.self.SelfModeDisconnectPolicy
 import com.andrerinas.openheadunit.connection.usb.UsbLauncherManager
 import com.andrerinas.openheadunit.connection.wifi.LinkLossTeardownPolicy
 import com.andrerinas.openheadunit.connection.wifi.LinkLossTrigger
 import com.andrerinas.openheadunit.connection.wifi.modes.helper.HelperStrategy
-import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.ExternalBtTransportPolicy
-import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.ModuleRearmPolicy
-import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.NativeAaHandshakeManager
 import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.NativeStrategy
 import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.ProjectionQrSnapshot
 import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.SessionEndGroupPolicy
@@ -107,13 +90,9 @@ import com.andrerinas.openheadunit.connection.wifi.WifiJoinKickPolicy
 import com.andrerinas.openheadunit.connection.wifi.direct.P2pIdentityRotationPolicy
 import com.andrerinas.openheadunit.connection.wifi.direct.StationScanMonitor
 import com.andrerinas.openheadunit.connection.wifi.direct.StationStandDown
-import com.andrerinas.openheadunit.connection.wifi.modes.WifiLauncherHelper
-import com.andrerinas.openheadunit.connection.wifi.modes.WifiLauncherManual
 import com.andrerinas.openheadunit.connection.wifi.modes.WifiLauncherNative
 import com.andrerinas.openheadunit.connection.wifi.server.WirelessServer
 import com.andrerinas.openheadunit.main.BackgroundNotification
-import com.andrerinas.openheadunit.main.SettingsActivity
-import com.andrerinas.openheadunit.main.FloatingButtonManager
 import com.andrerinas.openheadunit.utils.ScreenPower
 import com.andrerinas.openheadunit.utils.Settings
 import com.andrerinas.openheadunit.utils.VpnControl
@@ -142,7 +121,6 @@ class AapService : Service() {
 
     private lateinit var uiModeManager: UiModeManager
     private var nightModeManager: NightModeManager? = null
-    private var wifiAutoStartReceiver: WifiAutoStartReceiver? = null
     private var mediaSession: MediaSessionCompat? = null
     private val wifiLauncherManager = WifiLauncherManager(this)
 
@@ -152,7 +130,6 @@ class AapService : Service() {
      */
     private val stationScanMonitor = StationScanMonitor()
     private val usbLauncherManager = UsbLauncherManager(this)
-    private val selfLauncherManager = SelfLauncherManager(this, wifiLauncherManager)
     private val carKeysManager by lazy { App.provide(this).carKeysManager }
 
     /**
@@ -372,7 +349,6 @@ class AapService : Service() {
 
     private val commManager get() = App.provide(this).commManager
 
-    fun isSelfModeActive() = selfLauncherManager.isActive
 
     private fun shouldActivateMediaSession(): Boolean {
         return MediaSessionActivationPolicy.shouldActivate(
@@ -706,7 +682,6 @@ class AapService : Service() {
                         AccPowerState.noteWake()
                         rearmNativeHotspotAfterWake("SCREEN_ON after ${offSec}s sleep")
                     }
-                    FloatingButtonManager.update(this@AapService)
 
                     if (commManager.isConnected) {
                         AppLog.i("WakeDetect: Requesting video focus on wake to restore keyframe")
@@ -804,11 +779,6 @@ class AapService : Service() {
         rearmNativeHotspotAfterWake(trigger)
 
         val settings = App.provide(this).settings
-
-        if (settings.autoStartOnBoot) {
-            AppLog.i("WakeDetect: launching UI (trigger=$trigger)")
-            launchMainActivityOnBoot()
-        }
 
         if (settings.autoStartOnUsb) {
             AppLog.i("WakeDetect: checking USB devices (trigger=$trigger)")
@@ -970,10 +940,6 @@ class AapService : Service() {
             AppLog.i("WakeDetect: already connecting, skipping screen-on auto-start")
             return
         }
-
-        // Not connected — launch UI (which triggers auto-connect via HomeFragment)
-        AppLog.i("WakeDetect: launching UI on screen on")
-        launchMainActivityOnBoot()
 
         val settings = App.provide(this).settings
         if (settings.autoStartOnUsb) {
@@ -1170,7 +1136,6 @@ class AapService : Service() {
      * apps cannot hold an app-declared permission; it carries no credentials and never names the phone.
      */
     private fun emitSessionState(state: String, reason: String = SessionStateIntent.REASON_NONE) {
-        // isLoopbackSession, not selfLauncherManager.isActive: the launcher flag is set before the
         // launchers run and outlives a launch that never connected, which is exactly the state this
         // reports on. A loopback session is a socket session too, so it has to be asked first.
         val transport = when {
@@ -1211,7 +1176,6 @@ class AapService : Service() {
                     state is CommManager.ConnectionState.StartingTransport ||
                     state is CommManager.ConnectionState.HandshakeComplete ||
                     state is CommManager.ConnectionState.TransportStarted) {
-                    selfLauncherManager.onConnectionEstablished()
                 }
                 when (state) {
                     is CommManager.ConnectionState.Connecting ->
@@ -1254,7 +1218,6 @@ class AapService : Service() {
                         // count failures where they happen (CommManager.onUsbHandshakeEnded).
                     }
                     is CommManager.ConnectionState.Disconnected -> {
-                        selfLauncherManager.onConnectionEnded(state)
                         if (hasEverConnected || state.hadPhysicalConnection) {
                             hasEverConnected = true
                             emitSessionState(
@@ -1402,13 +1365,6 @@ class AapService : Service() {
         if (suppressNextProjectionRaise) {
             suppressNextProjectionRaise = false
             AppLog.i("AapService: Not raising the projection, a no_ui command asked for the session only")
-            return false
-        }
-
-        // The user is configuring the app. SettingsActivity raises the projection itself when it
-        // goes, and MainActivity.onResume does the same on the way back to the home screen.
-        if (SettingsActivity.isForeground) {
-            AppLog.i("AapService: Not raising the projection, the settings screen is open")
             return false
         }
 
@@ -1827,122 +1783,19 @@ class AapService : Service() {
     }
 
     /** Resume the saved route once, then leave further attempts to the ordinary policies. */
-    private suspend fun restartForAudioSettings(
-        state: CommManager.ConnectionState.Disconnected,
-    ) =
-        withContext(Dispatchers.Main) {
-            val settings = App.provide(this@AapService).settings
-            // A launcher can still be active after another peer wins the connection.
-            // The ended session's peer, rather than that launch flag, selects the retry route.
-            val wasSelfMode = state.wasLoopbackSession
-            var selfLaunch = selfLauncherManager.currentLaunch()
-            SettingsRestartRecovery.run(
-                route = when {
-                    wasSelfMode -> "Self"
-                    state.restartEndpoint != null -> "Server"
-                    settings.lastConnectionType == Settings.CONNECTION_TYPE_USB -> "USB"
-                    settings.lastConnectionType == Settings.CONNECTION_TYPE_NEARBY -> "Nearby"
-                    else -> wifiLauncherManager.activeMode.toString()
-                },
-                remainingMs = state.settingsRestartUntilMs - SystemClock.elapsedRealtime(),
-                isCurrent = {
-                    state.acceptsSettingsRestart(commManager.connectionState.value) && !isDestroying &&
-                        selfLauncherManager.currentLaunch() === selfLaunch
-                },
-                retry = {
-                    when {
-                        state.restartEndpoint != null -> withContext(Dispatchers.IO) {
-                            val (ip, port) = state.restartEndpoint
-                            if (!isDestroying) commManager.connect(ip, port, expectedState = state)
-                        }
-                        // Before AA 17.4 the phone dials our 5288 listener. There is no
-                        // outgoing endpoint to reuse: send the Self Mode launch intent again.
-                        wasSelfMode -> {
-                            selfLauncherManager.start(settingsRestart = state)
-                            selfLaunch = selfLauncherManager.currentLaunch()
-                        }
-                        settings.lastConnectionType == Settings.CONNECTION_TYPE_USB ->
-                            usbLauncherManager.restartForSettings(state)
-                        settings.lastConnectionType == Settings.CONNECTION_TYPE_NEARBY ->
-                            (wifiLauncherManager.active as? WifiLauncherHelper)?.nearbyManager
-                                ?.restartForSettings(state.settingsRestartUntilMs)
-                        wifiLauncherManager.activeMode == WifiLauncherMode.NATIVE -> {
-                            // Decompiled AA 17.6.663454: the type 15 (ByeBye) handler records
-                            // every reason except DEVICE_SWITCH as PROTOCOL_BYEBYE_REQUESTED_BY_CAR;
-                            // a missing reason defaults to USER_SELECTION.
-                            // The AA 17.9 log in PR #1047, comment 6069066821, shows automatic
-                            // restart being suppressed after this ByeBye. Save explicitly asks
-                            // us to reconnect, so release its wake hold after transport retirement.
-                            // The deadline bounds recovery; it does not delay the first wake.
-                            state.releaseSettingsWake()
-                            (wifiLauncherManager.active as? WifiLauncherNative)
-                                ?.rearmAfterSessionEnd(wakePhone = true)
-                        }
-                        wifiLauncherManager.active is WifiLauncherHelper ->
-                            (wifiLauncherManager.active as WifiLauncherHelper).refreshAfterSettingsRestart()
-                        else -> wifiLauncherManager.restartDiscovery()
-                    }
-                },
-                awaitRetryCompletion = { usbLauncherManager.awaitSettingsAttempt(state) },
-                isRetryInFlight = { usbLauncherManager.hasSettingsAttempt(state) },
-                resumeAutomatic = {
-                    // The retry has not published a connection. Retire only its Self Mode
-                    // bookkeeping; a later disconnect must not stop an unrelated launcher.
-                    if (wasSelfMode) selfLauncherManager.stopIfCurrent(selfLaunch)
-                    // End Save's special permission, not the device's chance to connect.
-                    // A late re-enumeration may now be ready without another attach event.
-                    // Ordinary admission holds behind Settings/the X and uses the USB episode
-                    // budget; an attached but wedged device cannot block wireless indefinitely.
-                    if (!userExitedAA && settings.lastConnectionType == Settings.CONNECTION_TYPE_USB) {
-                        usbLauncherManager.checkAlreadyConnected(force = true)
-                    }
-                    if (!userExitedAA && !wirelessPausedForSettings &&
-                        !wifiLauncherManager.cancelledByUser && settings.showsWifi() &&
-                        ConnectionArbiter.tryRearmWireless()) {
-                        // Admission already consumed this rearm's wireless debt. A later
-                        // disconnect must not give back the same wireless stack again.
-                        wirelessQuiescedForWiredSession = false
-                        if (!wifiLauncherManager.isActive) initWifiModeWithOptionalWait()
-                        else when (val launcher = wifiLauncherManager.active) {
-                            // WPP can already be negotiating while the AAP state is still Disconnected.
-                            // Refresh credentials without cancelling that newer handshake.
-                            is WifiLauncherNative -> launcher.refreshAfterWake()
-                            is WifiLauncherHelper -> launcher.refreshAfterSettingsRestart()
-                            else -> wifiLauncherManager.restartDiscovery()
-                        }
-                    }
-                },
-            )
-        }
+    private suspend fun restartForAudioSettings(state: CommManager.ConnectionState.Disconnected) {
+        SettingsRestartRecovery.run(
+            route = "USB",
+            remainingMs = state.settingsRestartUntilMs - SystemClock.elapsedRealtime(),
+            isCurrent = { !isDestroying && state.acceptsSettingsRestart(commManager.connectionState.value) },
+            retry = { usbLauncherManager.restartForSettings(state) },
+            awaitRetryCompletion = { usbLauncherManager.awaitSettingsAttempt(state) },
+            isRetryInFlight = { usbLauncherManager.hasSettingsAttempt(state) },
+            resumeAutomatic = { if (!userExitedAA) usbLauncherManager.checkAlreadyConnected(force = true) },
+        )
+    }
 
-    /**
-     * Schedules a reconnect attempt 2 seconds after an unexpected disconnect:
-     * - **Server mode** ([wirelessServer] != null): always restarts the discovery loop.
-     * - **Auto WiFi mode** (mode == 1): triggers a one-shot scan on unclean disconnect only.
-     *
-     * [CommManager.ConnectionState.Disconnected.isClean] is `true` only when the phone
-     * explicitly sends a `ByeByeRequest`. All other causes (USB detach, read error, explicit
-     * disconnect) produce `isClean = false`.
-     */
     private fun scheduleReconnectIfNeeded(state: CommManager.ConnectionState.Disconnected) {
-        if (selfLauncherManager.isActive) {
-            // A launcher's own failed dial is not a session ending, and stopping the wireless
-            // launcher there tore down a P2P group that was still coming up.
-            val stopsWireless = SelfModeDisconnectPolicy.stopsWirelessLauncher(
-                selfModeActive = true,
-                launchInFlight = selfLauncherManager.isLaunchInFlight()
-            )
-            AppLog.i(
-                "AapService: Self Mode disconnected. Not restarting" +
-                    (if (stopsWireless) "" else "; the launch is still in flight, so the wireless launcher stays") + "."
-            )
-            selfLauncherManager.isActive = false
-            // Beside isActive, so a disconnect that lands mid-launch cannot leave Self Mode
-            // refusing every later request.
-            selfLauncherManager.clearLaunchInFlight()
-            if (stopsWireless) wifiLauncherManager.stop()
-            return
-        }
         if (state.holdsRecovery) {
             AppLog.i("AapService: not reconnecting by itself, the projection screen could not be raised.")
             return
@@ -1975,13 +1828,9 @@ class AapService : Service() {
         // USB attach event will re-trigger the flow cleanly.
         if (lastType == Settings.CONNECTION_TYPE_USB &&
             (settings.autoConnectLastSession || settings.autoConnectSingleUsbDevice)) {
-            if (state.isUserExit && !(settings.autoStartOnUsb && settings.reopenOnReconnection)) {
+            if (state.isUserExit) {
                 AppLog.i("AapService: USB disconnect after user Exit. Skipping auto-reconnect (waiting for dongle re-enumeration).")
                 userExitedAA = true
-                return
-            }
-            if (state.isUserExit && settings.autoStartOnUsb && settings.reopenOnReconnection) {
-                AppLog.i("AapService: USB disconnect after user Exit with reopenOnReconnection enabled. Will reconnect on next USB attach.")
                 return
             }
             AppLog.i("AapService: USB disconnect. Scheduling reconnect check in ${USB_RECONNECT_DELAY_MS}ms...")
@@ -2578,118 +2427,6 @@ class AapService : Service() {
     private fun sleepReplayConnecting(): Boolean =
         commManager.connectionState.value is CommManager.ConnectionState.Connecting
 
-    /** The settings screen opened or closed, or its QR dialog took or released its hold. */
-    fun onSettingsScreenChanged(inForeground: Boolean? = null, qrHold: Boolean? = null) {
-        if (qrHold != null) settingsQrHold = qrHold
-        // Showing the setup QR is an explicit wireless action: the close after its dismiss must
-        // still re-arm, or the phone that scanned it finds nothing listening.
-        if (qrHold == true) wirelessRearmPendingForSettings = true
-        val foreground = inForeground ?: SettingsActivity.isForeground
-
-        // Connecting counts as live: a phone already on its way in is not torn down for this, and
-        // the raise suppression is what keeps it off the screen when it lands.
-        val sessionLive = commManager.isConnected ||
-            commManager.connectionState.value is CommManager.ConnectionState.Connecting
-        val pause = SettingsScreenPausePolicy.pauses(
-            settingsForeground = foreground,
-            sessionLive = sessionLive,
-            qrHold = settingsQrHold,
-        )
-        if (pause == wirelessPausedForSettings) return
-
-        if (pause) {
-            wirelessPausedForSettings = true
-            // A recreate or a permission prompt can have scheduled one; it must not fire now.
-            settingsRearmJob?.cancel()
-            AppLog.i(
-                "AapService: the settings screen is open, so the wireless stack stops until it " +
-                    "closes. A wake poke that works would raise the projection over it."
-            )
-            wifiLauncherManager.stop()
-            return
-        }
-
-        wirelessPausedForSettings = false
-        val mode = App.provide(this).settings.wifiConnectionMode
-        if (mode == WifiLauncherMode.MANUAL) return
-
-        if (!SettingsScreenPausePolicy.rearmsOnRelease(settingsQrHold, wirelessRearmPendingForSettings)) {
-            AppLog.i(
-                "AapService: the settings screen closed with nothing wireless changed, so the " +
-                    "wireless stack stays down. The WiFi button re-arms it."
-            )
-            return
-        }
-
-        val why = if (settingsQrHold) "the setup QR needs the running launcher"
-            else "the settings screen closed with a wireless request held behind it"
-        AppLog.i("AapService: $why, re-arming wireless mode $mode")
-        settingsRearmJob = serviceScope.launch {
-            delay(1500) // Same settle the Native AA reconnect path allows the P2P hardware.
-            // Reopened inside the settle: leave the Save pending so the real close still applies it.
-            if (wirelessPausedForSettings) return@launch
-            if (!settingsQrHold) wirelessRearmPendingForSettings = false
-            wifiLauncherManager.setActiveFromSettings(force = true)
-        }
-    }
-
-    /** A USB auto-connect arrived while the settings screen was on show; its close asks again. */
-    @Volatile private var usbCheckPendingForSettings = false
-
-    /** A Bluetooth arrival did not raise the home screen over settings; its close raises it. */
-    @Volatile private var bluetoothLaunchPendingForSettings = false
-
-    private var settingsReplayJob: Job? = null
-
-    fun holdUsbCheckForSettings() {
-        usbCheckPendingForSettings = true
-    }
-
-    /**
-     * The settings screen came on show or left it. Unlike [onSettingsScreenChanged] this survives
-     * a translucent activity over it, which is how every USB attach arrives.
-     */
-    fun onSettingsScreenVisibility(visible: Boolean) {
-        if (visible) {
-            settingsReplayJob?.cancel()
-            return
-        }
-        if (!AutoConnectHoldPolicy.replaysOnRelease(
-                usbHeld = usbCheckPendingForSettings,
-                bluetoothLaunchHeld = bluetoothLaunchPendingForSettings,
-            )) return
-
-        settingsReplayJob?.cancel()
-        settingsReplayJob = serviceScope.launch {
-            delay(1500) // The same settle the wireless re-arm gives the screen.
-            // Reopened inside the settle: keep both held for the real close.
-            if (SettingsActivity.isVisible) return@launch
-            if (bluetoothLaunchPendingForSettings) {
-                bluetoothLaunchPendingForSettings = false
-                AppLog.i("AapService: the settings screen closed with a Bluetooth arrival held " +
-                    "behind it, raising the home screen now.")
-                launchMainActivityForBluetooth()
-            }
-            if (usbCheckPendingForSettings) {
-                usbCheckPendingForSettings = false
-                AppLog.i("AapService: the settings screen closed with a USB auto-connect held " +
-                    "behind it, checking USB now.")
-                usbLauncherManager.checkAlreadyConnected(force = true)
-            }
-        }
-    }
-
-    private fun launchMainActivityForBluetooth() {
-        try {
-            startActivity(Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(MainActivity.EXTRA_LAUNCH_SOURCE, MainActivity.LAUNCH_SOURCE_BLUETOOTH)
-            })
-        } catch (e: Exception) {
-            AppLog.w("AapService: could not raise the home screen for a held Bluetooth arrival: ${e.message}")
-        }
-    }
-
     private var wifiLockAcquiredAtMs = 0L
 
     private fun wifiLockHeldForMs(): Long? =
@@ -2770,7 +2507,6 @@ class AapService : Service() {
         AppLog.i("AapService: releasing the dummy VPN (owner=$owner, reason=$reason)")
         VpnControl.stopVpn(this)
         dummyVpnOwner = null
-        selfLauncherManager.stopDummyVpnWatchdog()
     }
 
     /**
@@ -2782,7 +2518,6 @@ class AapService : Service() {
      * session.
      */
     private fun maybeStartSessionDummyVpn() {
-        selfLauncherManager.stopDummyVpnWatchdog()
 
         val available = VpnControl.isVpnAvailable()
         val wanted = DummyVpnPolicy.shouldStartForSession(
@@ -2793,7 +2528,7 @@ class AapService : Service() {
             nativeWirelessSession = commManager.isWirelessSession &&
                 App.provide(this).settings.wifiConnectionMode == WifiLauncherMode.NATIVE,
             currentOwner = dummyVpnOwner,
-            selfMode = selfLauncherManager.isActive,
+            selfMode = false,
             vpnAvailable = available,
             // Short-circuited on purpose: the Play Store flavor must not reach a prepare() call
             // at all, and the stub would answer false anyway.
@@ -2847,14 +2582,12 @@ class AapService : Service() {
     @SuppressLint("WrongConstant")
     override fun onDestroy() {
         AppLog.i("AapService destroying... (wakeLock held=${bootWakeLock?.isHeld == true})")
-        FloatingButtonManager.removeOverlay(this)
         isDestroying = true
         ConnectionArbiter.actions = null
         // The hold outlives this instance; the next one arms from its own onCreate.
         WirelessSleepHold.clear()
         sleepReplayJob?.cancel()
         // Nothing else clears it here, and the manager outlives the service instance.
-        selfLauncherManager.isActive = false
         autoResumePlaybackJob?.cancel()
         autoResumePlaybackJob = null
         mediaMetadataDecodeJob?.cancel()
@@ -2920,7 +2653,6 @@ class AapService : Service() {
         btAutoDisconnectStandDown = false
         stationScanMonitor.stop(this)
         try { carKeysManager.unregisterAll() } catch (e: Exception) { AppLog.w("AapService: Error unregistering carKeysManager: ${e.message}") }
-        try { wifiAutoStartReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         try {
             if (::uiModeManager.isInitialized) {
                 uiModeManager.disableCarMode(0)
@@ -2928,7 +2660,6 @@ class AapService : Service() {
         } catch (e: Exception) {
             AppLog.w("AapService: Error disabling car mode: ${e.message}")
         }
-        try { selfLauncherManager.stop(wasConnected = commManager.isConnected) } catch (_: Exception) {}
         try { serviceScope.cancel() } catch (_: Exception) {}
         try { LogExporter.stopCapture() } catch (_: Exception) {}
         super.onDestroy()
@@ -3003,7 +2734,6 @@ class AapService : Service() {
             ) CompletableDeferred<Unit>() else null
             exitTeardownDone = teardownDone
             if (commManager.isConnected) commManager.disconnect(sendByeBye = true)
-            selfLauncherManager.stop(wasConnected = false)
             stopForeground(true)
             if (teardownDone == null) {
                 stopSelf()
@@ -3040,365 +2770,17 @@ class AapService : Service() {
         // Acquire a partial wake lock on any boot/screen-on start to resist
         // aggressive power saving on MediaTek/Reglink head units that force-stop
         // third-party apps when ACC is off after a Quick Boot reboot.
-        if (intent?.getBooleanExtra(BootCompleteReceiver.EXTRA_BOOT_START, false) == true ||
-            intent?.action == ACTION_CHECK_USB) {
+        if (intent?.action == ACTION_CHECK_USB) {
             acquireBootWakeLock()
         }
 
-        if (intent?.getBooleanExtra(BootCompleteReceiver.EXTRA_BOOT_START, false) == true) {
-            // Mark wake as handled so the dynamic wakeDetectReceiver doesn't double-trigger
-            lastWakeHandledTimestamp = SystemClock.elapsedRealtime()
-            launchMainActivityOnBoot()
-        }
 
         when (intent?.action) {
-            ACTION_START_SELF_MODE       -> {
-                selfLauncherManager.start()
-                safeMediaSessionCall {
-                    it.isActive = false
-                    it.setMetadata(null)
-                }
-                updateMediaSessionState(false)
-            }
-            ACTION_STOP_SELF_MODE        -> {
-                selfLauncherManager.stop(wasConnected = commManager.isConnected)
-                val shouldActivate = shouldActivateMediaSession()
-                safeMediaSessionCall { it.isActive = shouldActivate }
-                if (shouldActivate) {
-                    updateMediaSessionState(false)
-                }
-            }
-            ACTION_START_WIRELESS        -> {
-                startWirelessForSettings()
-            }
-            ACTION_START_WIRELESS_SCAN   -> {
-                val settings = App.provide(this).settings
-                val mode = settings.wifiConnectionMode
-
-                AppLog.i("AapService: Force-starting WIFI-Scan from UI")
-
-                // [FIX] Reset exit flags on manual scan start
-                userExitedAA = false
-                userExitCooldownUntil = 0L
-                Settings.clearBootLoopState(this)
-                wifiLauncherManager.setActiveFromSettings(
-                    force = true, noInfoToasts = false, userRequested = true
-                )
-
-                if (mode == WifiLauncherMode.AUTO)
-                    wifiLauncherManager.startDiscovery(oneShot = true)
-            }
-            ACTION_STOP_WIRELESS         -> {
-                stopWirelessForCommand(intent?.getBooleanExtra(EXTRA_SETTINGS_REARM, false) == true)
-            }
-            ACTION_CANCEL_WIRELESS       -> {
-                commManager.cancelPendingSettingsRestart()
-                usbCheckPendingForSettings = false
-                bluetoothLaunchPendingForSettings = false
-                val stage = ConnectionStageTracker.stage.value
-                if (intent?.getBooleanExtra(EXTRA_USB_ATTEMPT, false) == true ||
-                    usbLauncherManager.isSwitchingToProjection() || commManager.isUsbSession ||
-                    stage == ConnectionStage.USB_ATTACHED || stage == ConnectionStage.USB_SWITCHING) {
-                    AppLog.i("AapService: the status pill's X stopped the USB attempt. USB stays " +
-                        "down until the USB button asks for it.")
-                    usbLauncherManager.stopForUser()
-                    commManager.disconnect()
-                    ConnectionStageTracker.clear()
-                    return START_STICKY
-                }
-                AppLog.i("AapService: the status pill's X stopped the wireless bring-up. It stays " +
-                    "down until the WiFi button or a wireless setting asks for it.")
-                wirelessRearmPendingForSettings = false
-                if (commManager.connectionState.value is CommManager.ConnectionState.Connecting) {
-                    // The pill's CONNECTING step: the socket goes before the interface, as on a
-                    // user exit, or the teardown races a session still coming up.
-                    commManager.disconnect()
-                    serviceScope.launch {
-                        commManager.awaitDisconnectComplete()
-                        wifiLauncherManager.stopForUser()
-                    }
-                } else {
-                    wifiLauncherManager.stopForUser()
-                }
-            }
-            ACTION_ROTATE_WIFI_DIRECT_IDENTITY -> rotateWifiDirectIdentity()
-            ACTION_NATIVE_AA_POKE        -> {
-                val mac = intent?.getStringExtra(EXTRA_MAC)
-                if (mac != null) {
-                    AppLog.i("AapService: Received manual Native-AA poke request for $mac")
-                    // [FIX] Reset exit flags so the subsequent connection is accepted
-                    userExitedAA = false
-                    userExitCooldownUntil = 0L
-
-                    val settings = App.provide(this).settings
-                    val activeLauncher = wifiLauncherManager.active
-
-                    if (settings.wifiConnectionMode != WifiLauncherMode.NATIVE) {
-                        // Asked before the re-init, not after it: setActiveFromSettings reads the
-                        // stored mode, so on a Helper or Auto unit this button used to tear that
-                        // mode down and build it again before finding there was nothing to poke.
-                        AppLog.i("AapService: manual Native-AA poke ignored: the wireless mode is not Native AA.")
-                        ToastUtils.showToast(this, "Native AA mode not active.")
-                    } else {
-                        if (wifiLauncherManager.activeMode != WifiLauncherMode.NATIVE) {
-                            AppLog.i("AapService: Initializing Native AA mode before poke...")
-                            wifiLauncherManager.setActiveFromSettings(force = true, userRequested = true)
-                        } else if (activeLauncher is WifiLauncherNative && activeLauncher.handshakeManager?.isStarted() != true) {
-                            // Never started, or stopped. reopenListeners() cannot help here:
-                            // it returns on the same flag, so the button used to promise a repair
-                            // it never made and the phone had nothing to connect back to.
-                            val why = activeLauncher.handshakeManager?.notStartedReason()
-                            AppLog.w(
-                                "AapService: the Native AA handshake servers are not running" +
-                                    (why?.let { " ($it)" } ?: "") + ", so nothing could answer the phone. Starting them before the poke."
-                            )
-                            activeLauncher.handshakeManager?.start()
-                            // start() logs why it gave up; the person who pressed the button gets told too.
-                            if (activeLauncher.handshakeManager?.notStartedReason() != null) {
-                                ToastUtils.showToast(this, getString(R.string.native_aa_poke_not_running))
-                            }
-                        } else if (activeLauncher is WifiLauncherNative && activeLauncher.handshakeManager?.isActive() != true) {
-                            // A completed handoff closes the AA listeners while leaving the manager
-                            // running, and start() returns immediately on isRunning, so calling it here
-                            // reopened nothing: the poke woke the phone, the phone opened RFCOMM, and
-                            // nothing was listening. The listeners are reopened directly rather than by
-                            // rebuilding the mode and its network under the phone.
-                            AppLog.i("AapService: Native AA listeners are closed, reopening them before the poke.")
-                            activeLauncher.reopenListeners()
-                        } else {
-                            AppLog.d("AapService: Already in Native AA mode, skipping re-init.")
-                        }
-
-                        // Kept on the re-init branch as well as the armed one: it is the only thing
-                        // that clears the handshake backoff, and the button has to mean one thing.
-                        // Its pre-flight refresh now waits on the create claimed above rather than
-                        // starting a second one.
-                        val launcher = wifiLauncherManager.active
-
-                        if (launcher is WifiLauncherNative) {
-                            launcher.handshakeManager?.selectDriver(mac, intent?.getBooleanExtra(EXTRA_EXPLICIT_PICK, false) ?: false)
-                        } else {
-                            ToastUtils.showToast(this, "Native AA mode not active.")
-                        }
-                    }
-                } else if (App.provide(this).settings.wifiConnectionMode == WifiLauncherMode.NATIVE &&
-                    NativeAaHandshakeManager.wifiButtonRoute(this) == ExternalBtTransportPolicy.WifiButton.MODULE
-                ) {
-                    // The module route names no Android device, so the button arrives without one.
-                    userExitedAA = false
-                    userExitCooldownUntil = 0L
-                    val native = wifiLauncherManager.active as? WifiLauncherNative
-                    if (NativeAaHandshakeManager.wifiButtonRemeasures(this)) {
-                        val age = ZbtDaemonReachability.answerAgeMs()?.let { it / 1000 }
-                        AppLog.i("AapService: WiFi button: the vendor daemon refused ${age}s ago; asking it again.")
-                        ZbtDaemonReachability.forget()
-                    }
-                    val action = ModuleRearmPolicy.action(
-                        nativeLauncherStarted = native != null && wifiLauncherManager.activeIsStarted,
-                        launcherRefusedModule = native?.refusedModuleAtStart == true,
-                        handshakeStarted = native?.handshakeManager?.isStarted() == true,
-                        measuringDaemon = native?.handshakeManager?.isMeasuringDaemon() == true,
-                    )
-                    AppLog.i("AapService: WiFi button on the Bluetooth module route: $action")
-                    when (action) {
-                        ModuleRearmPolicy.Action.REBUILD_LAUNCHER ->
-                            wifiLauncherManager.setActiveFromSettings(force = true, userRequested = true)
-                        ModuleRearmPolicy.Action.START_HANDSHAKE -> {
-                            native?.handshakeManager?.start()
-                            // A press that started the measurement is working, not failing.
-                            if (native?.handshakeManager?.isMeasuringDaemon() != true) {
-                                native?.handshakeManager?.notStartedReason()?.let {
-                                    ToastUtils.showToast(this, getString(R.string.native_aa_poke_not_running))
-                                }
-                            }
-                        }
-                        ModuleRearmPolicy.Action.WAKE_PHONE ->
-                            if (native?.handshakeManager?.wakeOverModule() != true) {
-                                AppLog.i("AapService: no module channel is open yet, so the bring-up in flight wakes the phone.")
-                            }
-                    }
-                } else {
-                    AppLog.i("AapService: Native-AA poke without a device ignored: this unit's WiFi button does not use the Bluetooth module route.")
-                }
-            }
-            ACTION_END_SESSION_STAY_ARMED -> {
-                AppLog.i("AapService: ACTION_END_SESSION_STAY_ARMED received")
-                serviceScope.launch {
-                    if (commManager.isConnected) {
-                        // Not a user exit, which would STOP the launcher and take the network with
-                        // it. The phone keeps a profile naming a network that still exists, so its
-                        // way back is a scan and an association rather than a whole handshake.
-                        sessionEndedByHand = true
-                        commManager.disconnect(
-                            sendByeBye = true,
-                            isUserExit = false,
-                            honorKillOnDisconnect = false
-                        )
-                    }
-                }
-            }
-            ACTION_NATIVE_AA_SWITCH_DEVICE -> {
-                if (ExternalBtTransportPolicy.usesExternalModule(NativeAaHandshakeManager.transportRoute(this))) {
-                    AppLog.w("AapService: ignoring Android Bluetooth driver switch on the external-module route")
-                    return START_STICKY
-                }
-                val targetMac = intent?.getStringExtra(EXTRA_MAC)
-                AppLog.i("AapService: ACTION_NATIVE_AA_SWITCH_DEVICE received (targetMac=$targetMac)")
-                // The phone projecting now is the one the driver is moving away from, and ending
-                // the session reopens the Android Auto listeners it comes straight back through.
-                (wifiLauncherManager.active as? WifiLauncherNative)
-                    ?.handshakeManager?.beginDriverSwitch(settings.lastConnectedNativeMac)
-                serviceScope.launch {
-                    if (commManager.isConnected) {
-                        // Not a user exit: that answer makes SessionEndGroupPolicy STOP the
-                        // launcher, and the network the next driver's phone is about to be sent to
-                        // goes with it. And the switch outlives "close app on disconnect", or there
-                        // is nothing left to show a selector on.
-                        commManager.disconnect(
-                            sendByeBye = true,
-                            isUserExit = false,
-                            byeByeReason = com.andrerinas.openheadunit.aap.protocol.proto.Control.ByeByeReason.DEVICE_SWITCH,
-                            honorKillOnDisconnect = false
-                        )
-                        commManager.awaitDisconnectComplete()
-                    }
-                    if (!targetMac.isNullOrEmpty()) {
-                        val pokeIntent = Intent(this@AapService, AapService::class.java).apply {
-                            action = ACTION_NATIVE_AA_POKE
-                            putExtra(EXTRA_MAC, targetMac)
-                            putExtra(EXTRA_EXPLICIT_PICK, true)
-                        }
-                        startService(pokeIntent)
-                    } else {
-                        val mainIntent = Intent(this@AapService, MainActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            putExtra(MainActivity.EXTRA_SHOW_DRIVER_SELECTOR, true)
-                        }
-                        startActivity(mainIntent)
-                    }
-                }
-            }
             ACTION_RESTART_AUDIO         -> restartAudio()
             ACTION_REFRESH_SENSORS       -> refreshSensors()
             ACTION_RAISE_PROJECTION      -> {
                 if (commManager.isConnected) raiseProjection()
                 else AppLog.i("AapService: raise projection ignored, no session")
-            }
-            ACTION_NATIVE_AA_CANCEL_POKE -> {
-                AppLog.i("AapService: ACTION_NATIVE_AA_CANCEL_POKE received — user explicitly canceled driver selection")
-                userExitedAA = true
-                val launcher = wifiLauncherManager.active
-                if (launcher is WifiLauncherNative) {
-                    launcher.handshakeManager?.cancelPoke()
-                }
-            }
-            ACTION_NATIVE_AA_PROMPT_SHOWN -> {
-                AppLog.i("AapService: ACTION_NATIVE_AA_PROMPT_SHOWN received")
-                val launcher = wifiLauncherManager.active
-                if (launcher is WifiLauncherNative) {
-                    launcher.handshakeManager?.onSelectionPromptShown()
-                }
-            }
-            ACTION_NATIVE_AA_PROMPT_DISMISSED -> {
-                // The mirror of the line above, and the only signal that covers a dialog dismissed
-                // by leaving the app: that path reaches onDismiss, never onCancel.
-                AppLog.i("AapService: ACTION_NATIVE_AA_PROMPT_DISMISSED received")
-                val launcher = wifiLauncherManager.active
-                if (launcher is WifiLauncherNative) {
-                    launcher.handshakeManager?.onSelectionPromptDismissed()
-                }
-            }
-            ACTION_BT_AUTO_START          -> {
-                // A Native mode stopped by a user exit stays dead unless something re-arms it, but
-                // a re-arm recreates the network and costs the phone its saved profile. So Native is
-                // forced only when it cannot accept at all. The rule is on BtAutoStartRearmPolicy;
-                // Self Mode's half runs in MainActivity, which the receiver brings forward too.
-                val sessionUp = commManager.isConnected ||
-                    commManager.connectionState.value is CommManager.ConnectionState.Connecting
-                val launcher = wifiLauncherManager.active as? WifiLauncherNative
-                // Before the policy, and unconditionally: a cancelled prompt otherwise refuses the
-                // very phone whose arrival raised this.
-                launcher?.handshakeManager?.clearSelectionCancel()
-                val attemptInFlight = launcher?.handshakeManager?.isAttemptInFlight()
-
-                val networkComingUp = launcher?.networkComingUp()
-
-                val actions = BtAutoStartRearmPolicy.actionsFor(
-                    mode = settings.wifiConnectionMode,
-                    wirelessSelected = settings.showsWifi(),
-                    sessionUp = sessionUp,
-                    wirelessArmed = wifiLauncherManager.isActive,
-                    handshakeActive = launcher?.handshakeManager?.isActive(),
-                    attemptInFlight = attemptInFlight,
-                    groupUp = launcher?.hasLiveNetwork(),
-                    networkComingUp = networkComingUp
-                )
-                if (actions.doesNothing) {
-                    val veto = BtAutoStartRearmPolicy.vetoReason(
-                        sessionUp = sessionUp,
-                        handshakeActive = launcher?.handshakeManager?.isActive(),
-                        attemptInFlight = attemptInFlight,
-                        groupUp = launcher?.hasLiveNetwork(),
-                        networkComingUp = networkComingUp
-                    )
-                    AppLog.i("AapService: Bluetooth auto-start: nothing to do, ${veto ?: "this mode needs no rebuild"}.")
-                } else {
-                    AppLog.i("AapService: Bluetooth auto-start: $actions")
-                }
-                if (actions.clearUserExit) {
-                    userExitedAA = false
-                    userExitCooldownUntil = 0L
-                }
-                if (intent?.getBooleanExtra(EXTRA_UI_HELD, false) == true) {
-                    bluetoothLaunchPendingForSettings = true
-                    AppLog.i("AapService: Bluetooth auto-start while the settings screen is on show; " +
-                        "raising the home screen when it closes.")
-                }
-                if (wirelessPausedForSettings && (actions.forceRearmWireless || actions.armWirelessIfIdle)) {
-                    // Held like a Save: nothing else asks again once the screen closes.
-                    wirelessRearmPendingForSettings = true
-                    AppLog.i("AapService: Bluetooth auto-start while the settings screen is open; " +
-                        "re-arming when it closes.")
-                } else if (actions.forceRearmWireless) {
-                    wifiLauncherManager.setActiveFromSettings(force = true)
-                } else if (networkComingUp == true) {
-                    // Nothing to do and nothing safe to do: the network this arrival would rebuild
-                    // is the one already being asked for, and tearing it down starts a second
-                    // create underneath the first.
-                    AppLog.i("AapService: Bluetooth auto-start: the Native AA group is still being created, so it is left to answer.")
-                } else if (actions.armWirelessIfIdle) {
-                    wifiLauncherManager.setActiveFromSettings()
-                } else if (settings.wifiConnectionMode == WifiLauncherMode.NATIVE && !sessionUp && attemptInFlight != true) {
-                    // Armed with a live group, so the phone dials RFCOMM itself. Re-read the
-                    // credentials rather than remake the group; that also catches a group that died.
-                    // Skipped while an attempt is in flight, because that ACL is our own poke's.
-                    AppLog.i("AapService: Bluetooth auto-start: Native AA is armed with a live group, leaving it alone.")
-                    launcher?.triggerWifiDirectRefresh()
-                }
-            }
-            ACTION_NEARBY_CONNECT         -> {
-                val endpointId = intent?.getStringExtra(EXTRA_ENDPOINT_ID)
-                if (endpointId != null) {
-                    AppLog.i("AapService: Connecting to Nearby endpoint $endpointId")
-
-                    // The endpoint id came from the advertiser that is running. Replacing the
-                    // launcher first stopped it - and stopDiscovery() with it - then handed the id
-                    // to a client that had discovered nothing, so requestConnection() was asking
-                    // about an endpoint it had never seen. It also switched a user in Auto or
-                    // Native mode over to Helper/Nearby without being asked.
-                    //
-                    // Only when nothing is running is a launcher built, and then the endpoint is
-                    // stale by the same argument, so the fresh scan is all that can be offered.
-                    val active = wifiLauncherManager.active as? WifiLauncherHelper
-                    if (active != null && active.strategy == HelperStrategy.NEARBY_DEVICES) {
-                        active.nearbyManager?.connectToEndpoint(endpointId)
-                    } else {
-                        AppLog.i("AapService: Nearby is not the running transport — arming it before connecting.")
-                        val launcher = WifiLauncherHelper(wifiLauncherManager, HelperStrategy.NEARBY_DEVICES)
-                        wifiLauncherManager.setActive(launcher, force = true, userRequested = true)
-                        launcher.nearbyManager?.connectToEndpoint(endpointId)
-                    }
-                }
             }
             ACTION_DISCONNECT            -> {
                 AppLog.i("Disconnect action received.")
@@ -3470,7 +2852,7 @@ class AapService : Service() {
                 addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             } to 100
         } else {
-            Intent(this, MainActivity::class.java).apply {
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             } to 101
         }
@@ -3509,80 +2891,6 @@ class AapService : Service() {
         notificationManager.notify(1, createNotification())
     }
 
-    /**
-     * Launch MainActivity after boot using a cascading fallback chain designed
-     * to work across stock AOSP head units, Xiaomi MIUI/HyperOS, Samsung One UI,
-     * Huawei EMUI, OPPO ColorOS, and other OEM ROMs.
-     *
-     * Strategy order:
-     * 1. Direct startActivity (Android < 10, or any device without background
-     *    activity restrictions — works on most head units running AOSP)
-     * 2. Overlay window trampoline (Android 10+): creates a zero-size invisible
-     *    overlay giving the app a "visible" context. Bypasses MIUI, EMUI, ColorOS
-     *    background start restrictions. Requires SYSTEM_ALERT_WINDOW.
-     * 3. Full-screen intent notification (Android 10+): high-priority notification
-     *    with fullScreenIntent. Works on stock Android 10-13 and Samsung. On
-     *    Android 14+ needs USE_FULL_SCREEN_INTENT permission.
-     * 4. Tap-to-open notification (last resort): user taps notification to open.
-     */
-    /**
-     * Launches MainActivity when reopenOnReconnection is enabled and no activity is currently
-     * visible. Uses the same overlay trampoline technique as boot auto-start to bypass OEM
-     * background activity start restrictions.
-     */
-    fun launchMainActivityIfNeeded(source: String) {
-        val settings = App.provide(this).settings
-        if (!settings.autoStartOnUsb || !settings.reopenOnReconnection) return
-        if (!AutoConnectHoldPolicy.raisesUi(SettingsActivity.isVisible, usbLauncherManager.cancelledByUser)) {
-            AppLog.i("Reopen on reconnection: not raised over settings or after the status pill's X ($source)")
-            return
-        }
-
-        AppLog.i("Reopen on reconnection: launching MainActivity ($source)")
-        launchMainActivityOnBoot()
-    }
-
-    private fun launchMainActivityOnBoot() {
-        // Android < 10: no background activity start restrictions
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            AppLog.i("Boot auto-start: launching directly (API ${Build.VERSION.SDK_INT} < 29)")
-            launchDirectly()
-            return
-        }
-
-        // Android 10+: try overlay trampoline (bypasses all known OEM restrictions)
-        if (AppPermissions.isOverlayGranted(this)) {
-            AppLog.i("Boot auto-start: launching via overlay window trampoline")
-            if (launchViaOverlayTrampoline()) return
-        }
-
-        // Fallback: full-screen intent notification
-        AppLog.i("Boot auto-start: falling back to full-screen intent notification")
-        launchViaFullScreenIntent()
-    }
-
-    private fun launchDirectly() {
-        try {
-            val launchIntent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                putExtra(MainActivity.EXTRA_LAUNCH_SOURCE, "Boot auto-start")
-            }
-            startActivity(launchIntent)
-            AppLog.i("Boot auto-start: direct startActivity succeeded")
-        } catch (e: Exception) {
-            AppLog.e("Boot auto-start: direct startActivity failed: ${e.message}")
-            launchViaFullScreenIntent()
-        }
-    }
-
-    private fun launchViaOverlayTrampoline(): Boolean {
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(MainActivity.EXTRA_LAUNCH_SOURCE, "Boot auto-start")
-        }
-        return launchViaOverlayTrampoline(launchIntent)
-    }
-
     private fun launchViaOverlayTrampoline(launchIntent: Intent): Boolean {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -3611,127 +2919,6 @@ class AapService : Service() {
             try { wm.removeView(view) } catch (_: Exception) {}
         }
     }
-
-    private fun launchViaFullScreenIntent() {
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(MainActivity.EXTRA_LAUNCH_SOURCE, "Boot auto-start")
-        }
-        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
-            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-        val fullScreenPi = PendingIntent.getActivity(this, 200, launchIntent, piFlags)
-
-        val notification = NotificationCompat.Builder(this, App.bootStartChannel)
-            .setSmallIcon(R.drawable.ic_stat_aa)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.notification_service_running))
-            .setFullScreenIntent(fullScreenPi, true)
-            .setContentIntent(fullScreenPi)
-            .setAutoCancel(true)
-            .build()
-
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(BOOT_START_NOTIFICATION_ID, notification)
-
-        // Dismiss the boot notification after a short delay
-        serviceScope.launch {
-            delay(5000)
-            nm.cancel(BOOT_START_NOTIFICATION_ID)
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Boot-loop guard
-    // -------------------------------------------------------------------------
-
-    /**
-     * Whether to skip wireless bring-up because starting it appears to be crashing the device, and
-     * posts the notice explaining that if so.
-     *
-     * See [BootLoopPolicy]. The decision is taken from the strike count the receiver has already
-     * written, so it needs nothing from the start intent and can run here in onCreate.
-     */
-    private fun applyBootLoopGuard(): Boolean {
-        if (Settings.isWirelessPausedByBootLoop(this)) {
-            AppLog.w("AapService: Wireless is still paused from an earlier boot loop. Open the app to re-enable it.")
-            notifyBootLoopPause()
-            return true
-        }
-        val strikes = Settings.getBootLoopStrikes(this)
-        if (!BootLoopPolicy.shouldPauseWireless(strikes)) return false
-
-        AppLog.w(
-            "AapService: $strikes boot-started runs in a row ended before " +
-                "${BootLoopPolicy.HEALTHY_RUN_MS / 1000}s. Pausing wireless bring-up — on some head units " +
-                "the WiFi stack takes the whole system down when a phone joins, and auto-start then " +
-                "repeats it forever."
-        )
-        Settings.setWirelessPausedByBootLoop(this, true)
-        notifyBootLoopPause()
-        return true
-    }
-
-    /**
-     * Clears the strikes once this run has lasted long enough to count as healthy.
-     *
-     * Deliberately time-based rather than hung off a successful connection: on the head unit this
-     * guard was written for, one cycle reached a complete projection session with audio playing and
-     * the system died anyway, so a connection-based signal would reset the count every pass.
-     */
-    private fun scheduleBootLoopStrikeClear() {
-        if (Settings.getBootLoopStrikes(this) == 0) return
-        serviceScope.launch {
-            delay(BootLoopPolicy.HEALTHY_RUN_MS)
-            AppLog.i("AapService: This run has lasted ${BootLoopPolicy.HEALTHY_RUN_MS / 1000}s. Clearing the boot-loop strikes.")
-            Settings.setBootLoopStrikes(this@AapService, 0)
-        }
-    }
-
-    /**
-     * Tells the user wireless was left off and what to do about it. Names the WiFi Direct join when
-     * that is the configuration, because on the units this happens to, switching the Native AA
-     * transport to the head unit's own hotspot avoids the P2P path altogether.
-     */
-    private fun notifyBootLoopPause() {
-        val settings = App.provide(this).settings
-        val onNativeWifiDirect = settings.wifiConnectionMode == WifiLauncherMode.NATIVE &&
-            settings.nativeApStrategy == NativeStrategy.WIFI_DIRECT
-        val text = getString(
-            if (onNativeWifiDirect) R.string.boot_loop_paused_native_wifi_direct
-            else R.string.boot_loop_paused_generic
-        )
-
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(MainActivity.EXTRA_LAUNCH_SOURCE, "Boot-loop guard")
-        }
-        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
-            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-        val pi = PendingIntent.getActivity(this, 201, launchIntent, piFlags)
-
-        val notification = NotificationCompat.Builder(this, App.bootStartChannel)
-            .setSmallIcon(R.drawable.ic_stat_aa)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentTitle(getString(R.string.boot_loop_paused_title))
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-
-        try {
-            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .notify(BOOT_LOOP_NOTIFICATION_ID, notification)
-        } catch (e: Exception) {
-            AppLog.w("AapService: Could not post the boot-loop notice: ${e.message}")
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Companion
-    // -------------------------------------------------------------------------
 
     companion object {
         @Volatile

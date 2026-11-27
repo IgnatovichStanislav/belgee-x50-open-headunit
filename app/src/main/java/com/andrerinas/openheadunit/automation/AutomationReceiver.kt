@@ -5,47 +5,35 @@ import android.content.Context
 import android.content.Intent
 import com.andrerinas.openheadunit.contract.HeadUnitCommand
 import com.andrerinas.openheadunit.App
-import com.andrerinas.openheadunit.utils.AppLog
+import androidx.core.content.ContextCompat
+import com.andrerinas.openheadunit.BuildConfig
+import com.andrerinas.openheadunit.aap.AapService
 import org.json.JSONObject
 
-/**
- * The app's command surface for automation tools and shell scripts. A receiver rather than an
- * activity because a broadcast needs no "Display over other apps"; `AutomationActivity` is the same
- * vocabulary for deep links. Replies land on the ordered-broadcast result, so `am` prints `data=`;
- * a sender that cannot send ordered reads state from `SessionStateIntent` instead.
- */
+/** Commands used by the Android Auto tile in BG Car Home. */
 class AutomationReceiver : BroadcastReceiver() {
-
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action
-        if (action != HeadUnitCommand.ACTION_QUERY_STATE && action != HeadUnitCommand.ACTION_RAISE_PROJECTION) return
-        AppLog.i("AutomationReceiver: $action")
-
-        val effects = AutomationCommandPolicy.effectsFor(
-            action,
-            IntentExtras(intent),
-            AutomationCommandPolicy.State(
-                externalConfigAllowed = App.provide(context).settings.allowExternalConfiguration
-            )
-        )
-
-        val reply = JSONObject().put("action", action ?: "")
-
-        val ok = try {
-            AutomationEffectRunner.run(context, effects, reply)
-        } catch (e: Exception) {
-            reply.put("error", e.message ?: e.javaClass.simpleName)
-            AppLog.e("AutomationReceiver: $action failed: ${e.message}", e)
-            false
+        val comm = App.provide(context).commManager
+        val reply = JSONObject().put("action", intent.action)
+        when (intent.action) {
+            HeadUnitCommand.ACTION_QUERY_STATE -> reply
+                .put("versionName", BuildConfig.VERSION_NAME)
+                .put("versionCode", BuildConfig.VERSION_CODE)
+                .put("commit", BuildConfig.GIT_SHA)
+                .put("flavor", BuildConfig.FLAVOR)
+                .put("connected", comm.isConnected)
+                .put("wireless", false)
+                .put("wifiMode", "MANUAL")
+                .put("state", comm.connectionState.value.let { it::class.java.simpleName })
+            HeadUnitCommand.ACTION_RAISE_PROJECTION -> if (comm.isConnected) {
+                ContextCompat.startForegroundService(context, Intent(context, AapService::class.java)
+                    .setAction(AapService.ACTION_RAISE_PROJECTION))
+            }
+            else -> return
         }
-
-        reply.put("ok", ok)
-        // Answered inline, not through goAsync(): that detaches the pending result and setResultData
-        // then throws. The two background effects are best effort either way, and every command that
-        // matters starts a foreground service that keeps the process up.
         if (isOrderedBroadcast) {
-            resultCode = if (ok) 0 else 1
-            resultData = reply.toString()
+            resultCode = 0
+            resultData = reply.put("ok", true).toString()
         }
     }
 }

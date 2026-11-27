@@ -6,7 +6,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.os.CountDownTimer
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
@@ -35,16 +34,12 @@ import com.andrerinas.openheadunit.decoder.video.WarmRelaunchKeyframePolicy
 import com.andrerinas.openheadunit.input.ProjectionKeyPolicy
 import com.andrerinas.openheadunit.input.TouchCoordinateMapper
 import kotlinx.coroutines.launch
-import com.andrerinas.openheadunit.decoder.audio.MicRecorder
 import com.andrerinas.openheadunit.decoder.video.DecoderStopPolicy
 import com.andrerinas.openheadunit.decoder.video.SoftwareYuvFrameSink
 import com.andrerinas.openheadunit.decoder.video.VideoDecoder
 import com.andrerinas.openheadunit.decoder.video.VideoDimensionsListener
 import com.andrerinas.openheadunit.utils.AppLog
-import com.andrerinas.openheadunit.utils.BluetoothHelper
-import com.andrerinas.openheadunit.connection.self.SelfModeCallRaisePolicy
 import com.andrerinas.openheadunit.connection.usb.UsbSwitchClaim
-import com.andrerinas.openheadunit.decoder.audio.CallState
 import com.andrerinas.openheadunit.utils.IntentFilters
 import com.andrerinas.openheadunit.view.IProjectionView
 import com.andrerinas.openheadunit.view.GlProjectionView
@@ -59,23 +54,10 @@ import com.andrerinas.openheadunit.utils.SystemUI
 import com.andrerinas.openheadunit.aap.AapService
 import android.content.IntentFilter
 import com.andrerinas.openheadunit.view.ProjectionViewScaler
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.VideoView
-import com.bumptech.glide.Glide
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.andrerinas.openheadunit.main.QuickSettingsFragment
-import com.andrerinas.openheadunit.main.RenameNotice
-import com.andrerinas.openheadunit.main.Aa174Notice
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
-import com.andrerinas.openheadunit.main.AutoStartOfferPolicy
-import com.andrerinas.openheadunit.main.MainActivity
-import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.ExternalBtTransportPolicy
-import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.NativeAaHandshakeManager
-import com.andrerinas.openheadunit.main.AppDrawerFragment
-import java.io.File
 import kotlin.math.abs
 
 class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, VideoDimensionsListener {
@@ -97,30 +79,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
     private var lastReconnectProgressAtMs = 0L
     private var reconnectIsUsb = false
 
-    /**
-     * True when the user themselves left the projection (Home, Recents), which fires
-     * onUserLeaveHint just before onPause. An activity launching over us does not, and that is
-     * what separates a call screen covering the projection from the user walking away from it.
-     */
-    private var userLeftDeliberately = false
-
-    /** The open call-raise episode, or null when the projection is not covered by a call. */
-    private var callRaiseEpisode: SelfModeCallRaisePolicy.Episode? = null
-
-    /** What the last episode spent, so a call screen that relaunches cannot keep buying more. */
-    private var lastCallRaiseAttempts = 0
-    private var lastCallRaiseAtMs = 0L
-
-    private val callRaiseTick = Runnable { tickCallRaise() }
-
-    /**
-     * Ken Burns scale animation applied to a static image loading screen.
-     * Stored in a field so it can be cancelled when the loading overlay is
-     * torn down or the activity is destroyed — otherwise the infinite-repeat
-     * animator keeps consuming frame callbacks even when the view is gone.
-     */
-    private var kenBurnsAnimator: ObjectAnimator? = null
-
     private var initialX = 0f
     private var initialY = 0f
     private var isPotentialGesture = false
@@ -137,7 +95,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
     private var isNightModeReceiverRegistered = false
     private var isFinishReceiverRegistered = false
     private var isKeyEventReceiverRegistered = false
-    private var isSettingsReceiverRegistered = false
 
     /**
      * Asks for video while the surface the decoder holds has never shown a picture.
@@ -512,44 +469,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         }
     }
 
-    private val settingsReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val needsViewRecreate = intent.getBooleanExtra(QuickSettingsFragment.EXTRA_NEEDS_VIEW_RECREATE, false)
-            val needsAudioRestart = intent.getBooleanExtra(QuickSettingsFragment.EXTRA_NEEDS_AUDIO_RESTART, false)
-            val sensorRefresh = intent.getBooleanExtra(QuickSettingsFragment.EXTRA_SENSOR_REFRESH, false)
-            val applyFullscreen = intent.getBooleanExtra(QuickSettingsFragment.EXTRA_APPLY_FULLSCREEN, false)
-
-            if (needsViewRecreate) {
-                recreateProjectionView()
-            }
-            if (applyFullscreen) {
-                setFullscreen()
-            }
-            if (sensorRefresh) {
-                sendBroadcast(Intent(AapService.ACTION_REFRESH_SENSORS).apply {
-                    setPackage(packageName)
-                })
-            }
-            if (needsAudioRestart) {
-                sendBroadcast(Intent(AapService.ACTION_RESTART_AUDIO).apply {
-                    setPackage(packageName)
-                })
-            }
-
-            updateDesaturation(com.andrerinas.openheadunit.utils.NightMode(settings, false).current)
-
-            if (settings.showPerformanceOverlay && !performanceOverlay.isAttached) {
-                attachPerformanceOverlay()
-            } else if (!settings.showPerformanceOverlay && performanceOverlay.isAttached) {
-                performanceOverlay.setVisible(false)
-                performanceOverlay.stop()
-            } else if (settings.showPerformanceOverlay && performanceOverlay.isAttached) {
-                performanceOverlay.setVisible(true)
-                performanceOverlay.start()
-            }
-        }
-    }
-
     private fun recreateProjectionView() {
         runOnUiThread {
             AppLog.i("Recreating projection view due to settings change...")
@@ -620,9 +539,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
     // leaves a black screen while audio keeps working. A broken SurfaceView cannot be detected
     // automatically (it reports no drawn frames), so we ask the user directly.
     private var rendererBanner: View? = null
-    private var autoStartOfferBanner: View? = null
-    private var autoStartOfferResolved = false
-    private var autoStartOfferTimer: CountDownTimer? = null
     private var rendererConfirmResolved = false
     private var projectionStartMs = 0L
     private val rendererConfirmNoFrameMs = 6000L
@@ -802,131 +718,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         }
     }
 
-    /**
-     * Offers Bluetooth auto-start for the one phone that just connected, once, over the picture.
-     *
-     * Asked here rather than on the home screen: a phone can wake this unit by itself, so nobody is
-     * on that screen for the sessions the question is about. [AutoStartOfferPolicy] holds the rules.
-     */
-    private fun maybeOfferAutoStart() {
-        if (autoStartOfferResolved || autoStartOfferBanner != null) return
-        // One bottom bar at a time - both sit at Gravity.BOTTOM and would stack on each other.
-        if (rendererBanner != null) return
-        if (settings.wifiConnectionMode !=
-            com.andrerinas.openheadunit.connection.wifi.WifiLauncherMode.NATIVE
-        ) return
-        if (ExternalBtTransportPolicy.usesExternalModule(NativeAaHandshakeManager.transportRoute(this))) return
-        val adapter = BluetoothHelper.getBluetoothAdapter(this)
-        if (adapter == null || !adapter.isEnabled) return
-
-        val connectedMac = settings.lastConnectedNativeMac
-        val cands = BluetoothHelper.driverCandidates(
-            this, settings.nativePreferredDeviceMac, connectedMac
-        )
-        // The connected phone is pinned PROVEN here, so the offered tier really is the phones.
-        val offers = AutoStartOfferPolicy.offers(
-            phonesPaired = cands.offered.size,
-            connectedMac = connectedMac,
-            answeredMacs = settings.autoStartOfferAnsweredMacs,
-            autoStartConfigured = settings.autoStartBluetoothDeviceMacs.isNotEmpty(),
-        )
-        if (!offers) return
-        showAutoStartOfferBanner(connectedMac, cands.deviceFor(connectedMac)?.name ?: connectedMac)
-    }
-
-    /** A dismissible bottom bar: "Start automatically?" with Yes / No and a countdown to No. */
-    private fun showAutoStartOfferBanner(mac: String, name: String) {
-        runOnUiThread {
-            if (autoStartOfferResolved || autoStartOfferBanner != null) return@runOnUiThread
-            val container = findViewById<FrameLayout>(R.id.container) ?: return@runOnUiThread
-            // Said out loud, both halves: a prompt that leaves no trace in a capture has cost this
-            // thread three rounds, and the answer decides whether the app starts itself from now on.
-            AppLog.i("AapProjectionActivity: the Bluetooth auto-start offer is up for %s (%s).", name, mac)
-
-            fun resolve(outcome: String, turnOn: Boolean) {
-                if (autoStartOfferResolved) return
-                autoStartOfferResolved = true
-                autoStartOfferTimer?.cancel()
-                autoStartOfferTimer = null
-                // Marked on every outcome, the timeout included, so the question is put once per
-                // phone. An expiry is the No it counts as.
-                settings.autoStartOfferAnsweredMacs = settings.autoStartOfferAnsweredMacs + mac
-                if (turnOn) {
-                    settings.autoStartBluetoothDeviceMacs = setOf(mac)
-                    settings.autoStartBluetoothDeviceName = name
-                    Settings.syncAutoStartBtMacsToDeviceStorage(this, setOf(mac))
-                }
-                AppLog.i("AapProjectionActivity: the Bluetooth auto-start offer was answered %s.", outcome)
-                dismissAutoStartOfferBanner()
-            }
-
-            fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-            val bar = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(0xE6000000.toInt())
-                setPadding(dp(16), dp(10), dp(16), dp(10))
-            }
-            val label = TextView(this).apply {
-                text = getString(R.string.auto_start_offer_message, name)
-                setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val countdown = TextView(this).apply {
-                setTextColor(Color.LTGRAY)
-                setPadding(dp(8), 0, dp(8), 0)
-                text = getString(
-                    R.string.auto_start_offer_countdown,
-                    (AutoStartOfferPolicy.OFFER_TIMEOUT_MS / 1000L).toInt()
-                )
-            }
-            val yes = Button(this).apply {
-                text = getString(R.string.auto_start_offer_yes)
-                setOnClickListener { resolve("yes", turnOn = true) }
-            }
-            val no = Button(this).apply {
-                text = getString(R.string.auto_start_offer_no)
-                setOnClickListener { resolve("no", turnOn = false) }
-            }
-            bar.addView(label)
-            bar.addView(countdown)
-            bar.addView(yes)
-            bar.addView(no)
-            bar.layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
-            )
-            container.addView(bar)
-            autoStartOfferBanner = bar
-            bar.bringToFront()
-
-            autoStartOfferTimer?.cancel()
-            autoStartOfferTimer = object : CountDownTimer(AutoStartOfferPolicy.OFFER_TIMEOUT_MS, 1000L) {
-                override fun onTick(millisUntilFinished: Long) {
-                    countdown.text = getString(
-                        R.string.auto_start_offer_countdown,
-                        ((millisUntilFinished + 999) / 1000).toInt()
-                    )
-                }
-
-                override fun onFinish() {
-                    resolve("by running out", turnOn = false)
-                }
-            }
-            autoStartOfferTimer?.start()
-        }
-    }
-
-    private fun dismissAutoStartOfferBanner() {
-        runOnUiThread {
-            autoStartOfferBanner?.let { (it.parent as? FrameLayout)?.removeView(it) }
-            autoStartOfferBanner = null
-        }
-    }
-
-    /** Rotate the rendering backend live (TextureView -> SurfaceView -> GLES) and rebuild, so the
-     * user can find one that draws. Clears any stall-recovery override so the manual choice wins. */
     private fun cycleRenderer() {
         val order = listOf(Settings.ViewMode.TEXTURE, Settings.ViewMode.SURFACE, Settings.ViewMode.GLES)
         val current = forcedViewModeOverride ?: settings.viewMode
@@ -1009,7 +800,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
 
         // In onCreate and not onStart: the whole point is to hear a call while the activity is
         // stopped behind the phone's call screen.
-        registerAudioModeListener()
 
         setContentView(R.layout.activity_headunit)
 
@@ -1175,7 +965,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         performanceOverlay.bringToFront()
 
         // Set up custom loading screen if configured
-        setupCustomLoadingScreen()
 
         findViewById<Button>(R.id.disconnect_button)?.setOnClickListener {
             commManager.disconnect()
@@ -1198,7 +987,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
                     settings.gestureHintShown = true
                 }
 
-                maybeOfferAutoStart()
             }
         }
 
@@ -1211,8 +999,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         isForeground = false
         AppLog.i("AapProjectionActivity: onPause")
         super.onPause()
-        RenameNotice.dismiss()
-        Aa174Notice.dismiss()
         // Clear any activity-local fullscreen override when leaving the Activity so
         // the stored settings remain authoritative on next resume.
         activityFullscreenOverride = null
@@ -1236,12 +1022,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
             unregisterReceiver(keyEventReceiver)
             isKeyEventReceiverRegistered = false
         }
-        if (isSettingsReceiverRegistered) {
-            LocalBroadcastManager.getInstance(this).unregisterReceiver(settingsReceiver)
-            isSettingsReceiverRegistered = false
-        }
-        // After the removeCallbacks above, never before: the tick posts on the same handler.
-        maybeOpenCallRaiseEpisode()
     }
 
     override fun onStop() {
@@ -1260,12 +1040,8 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
     override fun onResume() {
         super.onResume()
         isForeground = true
-        userLeftDeliberately = false
-        closeCallRaiseEpisode("the projection is back in front")
         AppLog.i("AapProjectionActivity: onResume")
         // Show the one-time rename notice even here, on top of an active projection.
-        RenameNotice.maybeShow(this, App.provide(this).settings)
-        Aa174Notice.maybeShow(this, App.provide(this).settings)
         applyStickyOrientation()
         if (isSurfaceSet && commManager.isConnected) {
             commManager.retakeVideoFocusForKeyframe()
@@ -1291,10 +1067,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         ContextCompat.registerReceiver(this, nightModeReceiver, IntentFilter(AapService.ACTION_NIGHT_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         isNightModeReceiverRegistered = true
 
-        if (!isSettingsReceiverRegistered) {
-            LocalBroadcastManager.getInstance(this).registerReceiver(settingsReceiver, IntentFilter(QuickSettingsFragment.ACTION_SETTINGS_CHANGED))
-            isSettingsReceiverRegistered = true
-        }
 
         // Request current night mode state for initial desaturation
         sendBroadcast(Intent(AapService.ACTION_REQUEST_NIGHT_MODE_UPDATE).apply {
@@ -1326,12 +1098,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
             overlay.scaleX = -1.0f
         }
 
-        // Ensure default content is shown, custom media is hidden
         findViewById<View>(R.id.loading_default_content)?.visibility = View.VISIBLE
-        findViewById<View>(R.id.loading_custom_image)?.visibility = View.GONE
-        findViewById<View>(R.id.loading_custom_text_overlay)?.visibility = View.GONE
-        stopCustomLoadingMedia()
-        findViewById<View>(R.id.loading_custom_video)?.visibility = View.GONE
         overlay.setBackgroundColor(Color.parseColor("#CC000000"))
 
         val title = findViewById<TextView>(R.id.overlay_text)
@@ -1358,157 +1125,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         overlay.visibility = View.GONE
         detail?.visibility = View.GONE
         button?.visibility = View.GONE
-        stopCustomLoadingMedia()
         touchOverlayView?.requestFocus()
-    }
-
-    private fun setupCustomLoadingScreen() {
-        // Apply any context-specific status text handed over by MainActivity
-        // (e.g. "Connecting to Pixel 8…") to BOTH the default-content text and
-        // the custom-media text overlay. Done before the early-return paths so
-        // the override applies whether or not custom media is configured. Read
-        // once and cleared so the value can't leak into a later connection.
-        val handover = pendingStatusText
-        pendingStatusText = null
-        if (handover != null) {
-            findViewById<TextView>(R.id.overlay_text)?.text = handover
-            findViewById<TextView>(R.id.loading_custom_text)?.text = handover
-        }
-
-        val overlay = findViewById<View>(R.id.loading_overlay)
-        if (settings.hudMirroring) {
-            overlay?.scaleX = -1.0f
-        }
-
-        val mediaPath = settings.loadingScreenMediaPath
-        val mediaType = settings.loadingScreenMediaType
-        if (mediaPath.isEmpty() || mediaType.isEmpty()) return
-
-        val file = File(mediaPath)
-        if (!file.exists()) {
-            settings.loadingScreenMediaPath = ""
-            settings.loadingScreenMediaType = ""
-            return
-        }
-
-        val defaultContent = findViewById<View>(R.id.loading_default_content)
-        val customTextOverlay = findViewById<View>(R.id.loading_custom_text_overlay)
-        val customImage = findViewById<ImageView>(R.id.loading_custom_image)
-        val customVideo = findViewById<VideoView>(R.id.loading_custom_video)
-
-        // Always hide the default content when custom media is active
-        defaultContent?.visibility = View.GONE
-        overlay?.setBackgroundColor(Color.BLACK)
-
-        // Show the dedicated custom text overlay if the user wants status text
-        if (settings.loadingScreenShowText) {
-            customTextOverlay?.visibility = View.VISIBLE
-        }
-
-        val keepRatio = settings.loadingScreenKeepAspectRatio
-        val scalePercent = settings.loadingScreenScalePercent
-        val scale = scalePercent / 100f
-
-        val ov = overlay
-        val img = customImage
-        if (ov != null && img != null) {
-            ov.post {
-                val cw = ov.width
-                val ch = ov.height
-                if (cw > 0 && ch > 0) {
-                    val lp = img.layoutParams as? FrameLayout.LayoutParams
-                    if (lp != null) {
-                        lp.width = (cw * scale).toInt()
-                        lp.height = (ch * scale).toInt()
-                        lp.gravity = android.view.Gravity.CENTER
-                        img.layoutParams = lp
-                    }
-                }
-            }
-        }
-        customImage?.scaleType = if (keepRatio) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.FIT_XY
-
-        try {
-            when (mediaType) {
-                "image" -> {
-                    customImage?.visibility = View.VISIBLE
-                    customImage?.let { Glide.with(this).load(file).into(it) }
-                    if (keepRatio) {
-                        customImage?.let { imageView ->
-                            kenBurnsAnimator?.cancel()
-                            val scaleAnim = ObjectAnimator.ofPropertyValuesHolder(
-                                imageView,
-                                PropertyValuesHolder.ofFloat("scaleX", 1.0f, 1.05f),
-                                PropertyValuesHolder.ofFloat("scaleY", 1.0f, 1.05f)
-                            )
-                            scaleAnim.duration = 8000
-                            scaleAnim.repeatMode = ObjectAnimator.REVERSE
-                            scaleAnim.repeatCount = ObjectAnimator.INFINITE
-                            scaleAnim.start()
-                            kenBurnsAnimator = scaleAnim
-                        }
-                    }
-                }
-                "gif" -> {
-                    customImage?.visibility = View.VISIBLE
-                    customImage?.let { Glide.with(this).asGif().load(file).into(it) }
-                }
-                "video" -> {
-                    customVideo?.visibility = View.VISIBLE
-                    customVideo?.setVideoPath(file.absolutePath)
-                    customVideo?.setOnPreparedListener { mp ->
-                        mp.isLooping = settings.loadingScreenLoopVideo
-                        mp.setVolume(0f, 0f)
-
-                        try {
-                            val vw = mp.videoWidth
-                            val vh = mp.videoHeight
-                            val ov = overlay
-                            val cv = customVideo
-                            if (ov != null && cv != null) {
-                                val cw = ov.width
-                                val ch = ov.height
-                                if (cw > 0 && ch > 0) {
-                                    val lp = cv.layoutParams as FrameLayout.LayoutParams
-                                    if (keepRatio && vw > 0 && vh > 0) {
-                                        val videoRatio = vw.toFloat() / vh
-                                        val containerRatio = cw.toFloat() / ch
-                                        val baseWidth: Int
-                                        val baseHeight: Int
-                                        if (videoRatio > containerRatio) {
-                                            baseWidth = cw
-                                            baseHeight = (cw / videoRatio).toInt()
-                                        } else {
-                                            baseHeight = ch
-                                            baseWidth = (ch * videoRatio).toInt()
-                                        }
-                                        lp.width = (baseWidth * scale).toInt()
-                                        lp.height = (baseHeight * scale).toInt()
-                                    } else {
-                                        lp.width = (cw * scale).toInt()
-                                        lp.height = (ch * scale).toInt()
-                                    }
-                                    lp.gravity = android.view.Gravity.CENTER
-                                    cv.layoutParams = lp
-                                }
-                            }
-                        } catch (e: Exception) {
-                            AppLog.w("Could not resize video: ${e.message}")
-                        }
-                    }
-                    customVideo?.setOnErrorListener { _, _, _ ->
-                        AppLog.e("Error playing custom loading video")
-                        fallbackToDefaultOverlay()
-                        true
-                    }
-                    customVideo?.start()
-                }
-                else -> return
-            }
-        } catch (e: Exception) {
-            AppLog.e("Failed to load custom loading screen: ${e.message}")
-            fallbackToDefaultOverlay()
-        }
     }
 
     override fun onRetainCustomNonConfigurationInstance(): Any? {
@@ -1545,58 +1162,9 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         overlayState = OverlayState.HIDDEN
         AppLog.i("Hiding loading overlay after first video frame")
 
-        // CRITICAL: Stop custom video FIRST — VideoView/SurfaceView has its own
-        // rendering layer that ignores parent alpha animations and can stay visible
-        // even when the parent is animated to alpha=0
-        stopCustomLoadingMedia()
-        findViewById<View>(R.id.loading_custom_video)?.visibility = View.GONE
-        findViewById<View>(R.id.loading_custom_image)?.visibility = View.GONE
-        findViewById<View>(R.id.loading_custom_text_overlay)?.visibility = View.GONE
-
-        // Now hide the overlay — if no custom video, do a smooth fade
-        val hasCustomVideo = settings.loadingScreenMediaType == "video"
-        if (hasCustomVideo) {
-            // Direct hide — animation won't work with SurfaceView
-            loadingOverlay?.visibility = View.GONE
-            touchOverlayView?.requestFocus()
-        } else {
-            // Smooth fade for images/GIFs
-            loadingOverlay?.animate()
-                ?.alpha(0f)
-                ?.setDuration(300)
-                ?.withEndAction {
-                    loadingOverlay?.visibility = View.GONE
-                    loadingOverlay?.alpha = 1f
-                    touchOverlayView?.requestFocus()
-                }?.start()
-                ?: run {
-                    loadingOverlay?.visibility = View.GONE
-                    touchOverlayView?.requestFocus()
-                }
-        }
-
+        loadingOverlay?.visibility = View.GONE
         applyVirtualDisplayFix()
         touchOverlayView?.requestFocus()
-    }
-
-    private fun fallbackToDefaultOverlay() {
-        findViewById<View>(R.id.loading_custom_image)?.visibility = View.GONE
-        stopCustomLoadingMedia()
-        findViewById<View>(R.id.loading_custom_video)?.visibility = View.GONE
-        findViewById<View>(R.id.loading_custom_text_overlay)?.visibility = View.GONE
-        findViewById<View>(R.id.loading_default_content)?.visibility = View.VISIBLE
-        findViewById<View>(R.id.loading_overlay)?.setBackgroundColor(Color.parseColor("#CC000000"))
-    }
-
-    private fun stopCustomLoadingMedia() {
-        kenBurnsAnimator?.cancel()
-        kenBurnsAnimator = null
-        findViewById<VideoView>(R.id.loading_custom_video)?.let {
-            try {
-                if (it.isPlaying) it.stopPlayback()
-                it.suspend()
-            } catch (_: Exception) {}
-        }
     }
 
     private fun setFullscreen() {
@@ -1645,23 +1213,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         }
 
         options.add(ExitOption(R.string.exit_dialog_background, R.drawable.ic_home, Color.LTGRAY))
-        options.add(ExitOption(R.string.exit_dialog_settings, R.drawable.ic_settings_quick, Color.LTGRAY))
-
-        if (settings.isCarLauncherActive) {
-            options.add(ExitOption(R.string.apps, R.drawable.ic_apps, Color.LTGRAY))
-        }
-
-        if (settings.wifiConnectionMode == com.andrerinas.openheadunit.connection.wifi.WifiLauncherMode.NATIVE) {
-            if (!ExternalBtTransportPolicy.usesExternalModule(NativeAaHandshakeManager.transportRoute(this))) {
-                options.add(ExitOption(R.string.switch_driver, R.drawable.ic_phone, Color.LTGRAY))
-            }
-            // WiFi Direct only: the group is ours, created for the session. An access point is
-            // usually the user's own, and UserExitHotspotPolicy already leaves it alone.
-            if (settings.nativeApStrategy == com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.NativeStrategy.WIFI_DIRECT) {
-                options.add(1, ExitOption(R.string.exit_dialog_end_stay_armed, R.drawable.ic_stop, Color.LTGRAY))
-            }
-        }
-
         val adapter = object : android.widget.BaseAdapter() {
             override fun getCount(): Int = options.size
             override fun getItem(position: Int): Any = options[position]
@@ -1689,23 +1240,11 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
                         commManager.disconnect(sendByeBye = true)
                         finish()
                     }
-                    R.string.exit_dialog_end_stay_armed -> {
-                        endSessionStayArmed()
-                    }
                     R.string.exit_dialog_pip -> {
                         enterPiP()
                     }
                     R.string.exit_dialog_background -> {
                         moveToBackground()
-                    }
-                    R.string.exit_dialog_settings -> {
-                        showQuickSettings()
-                    }
-                    R.string.apps -> {
-                        showAppDrawer()
-                    }
-                    R.string.switch_driver -> {
-                        switchDriver()
                     }
                 }
             }
@@ -1716,40 +1255,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
             val root = dialog.window?.findViewById<View>(android.R.id.content) ?: dialog.window?.decorView
             root?.scaleX = -1.0f
         }
-    }
-
-    private fun showQuickSettings() {
-        // We will implement QuickSettingsFragment as a DialogFragment for easy overlay
-        val quickSettings = com.andrerinas.openheadunit.main.QuickSettingsFragment()
-        quickSettings.show(supportFragmentManager, "quick_settings")
-    }
-
-    private fun showAppDrawer() {
-        val appDrawer = AppDrawerFragment()
-        appDrawer.show(supportFragmentManager, "app_drawer")
-    }
-
-    /**
-     * Ends the session and leaves the network up, so the phone's saved profile still names one that
-     * exists. Said out loud, because a phone that reconnects on its own reads as the stop failing.
-     */
-    private fun endSessionStayArmed() {
-        AppLog.i("AapProjectionActivity: User ended the session and asked to stay ready")
-        val intent = Intent(this, AapService::class.java).apply {
-            action = AapService.ACTION_END_SESSION_STAY_ARMED
-        }
-        ContextCompat.startForegroundService(this, intent)
-        ToastUtils.showToast(this, R.string.exit_dialog_end_stay_armed_note, Toast.LENGTH_LONG, force = true)
-        finish()
-    }
-
-    private fun switchDriver() {
-        AppLog.i("AapProjectionActivity: User requested switch driver")
-        val intent = Intent(this, AapService::class.java).apply {
-            action = AapService.ACTION_NATIVE_AA_SWITCH_DEVICE
-        }
-        ContextCompat.startForegroundService(this, intent)
-        finish()
     }
 
     private fun enterPiP() {
@@ -1803,160 +1308,12 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         if (isInPictureInPictureMode) {
             // Hide UI elements during PiP (like FPS counter, loading overlay)
             findViewById<View>(R.id.loading_overlay)?.visibility = View.GONE
-            stopCustomLoadingMedia()
             performanceOverlay.setVisible(false)
         } else {
             // Restore UI if needed
             performanceOverlay.setVisible(settings.showPerformanceOverlay)
             setFullscreen()
         }
-    }
-
-    /**
-     * Opens a call-raise episode when something covered the projection, in Self Mode.
-     *
-     * Self Mode is the only place this can happen: everywhere else the call screen lands on the
-     * phone and the projection is on the head unit. The audio mode is the episode's first
-     * observation rather than a condition for opening one, because the call screen covers us before
-     * the call registers. An episode that never sees a call closes itself.
-     */
-    private fun maybeOpenCallRaiseEpisode(fromModeChange: Boolean = false) {
-        if (!fromModeChange) closeCallRaiseEpisode("covered again")
-
-        val verdict = SelfModeCallRaisePolicy.coverVerdict(
-            userLeft = userLeftDeliberately,
-            selfMode = AapService.instance?.isSelfModeActive() == true,
-            pipActive = App.isPiPActive,
-            enabled = settings.raiseProjectionDuringCall,
-            episodeOpen = callRaiseEpisode != null,
-        )
-        if (verdict != SelfModeCallRaisePolicy.CoverVerdict.OPEN) {
-            // Every cover accounts for itself, or a raise that never happens leaves nothing to read
-            // in the log. A later look at the same cover has nothing new to say.
-            if (!fromModeChange) {
-                AppLog.i("AapProjectionActivity: leaving this cover alone - ${verdict.reason}")
-            }
-            return
-        }
-
-        val audioMode = audioModeOrNormal()
-        val callActive = CallState.isCallActive(audioMode, MicRecorder.holdsCommunicationMode)
-        val nowMs = SystemClock.elapsedRealtime()
-        val carried = SelfModeCallRaisePolicy.carriedAttempts(lastCallRaiseAttempts, lastCallRaiseAtMs, nowMs)
-        val what = if (callActive) "covered during a call" else "covered, watching for a call"
-        AppLog.i("AapProjectionActivity: $what (audioMode=$audioMode, $carried attempts already spent)")
-        callRaiseEpisode = SelfModeCallRaisePolicy.Episode(
-            startedAtMs = nowMs,
-            sawCallActive = callActive,
-            attempts = carried,
-            lastAttemptAtMs = if (carried > 0) lastCallRaiseAtMs else 0L,
-        )
-        watchdogHandler.postDelayed(callRaiseTick, SelfModeCallRaisePolicy.TICK_MS)
-    }
-
-    /**
-     * Ends an open episode. The reason is logged only when there was one, because a successful raise
-     * ends the episode from onResume before the tick that would otherwise have reported it can run.
-     */
-    private fun closeCallRaiseEpisode(reason: String) {
-        if (callRaiseEpisode != null) {
-            AppLog.i("AapProjectionActivity: call raise finished - $reason")
-        }
-        callRaiseEpisode = null
-        watchdogHandler.removeCallbacks(callRaiseTick)
-    }
-
-    private fun tickCallRaise() {
-        val episode = callRaiseEpisode ?: return
-        val nowMs = SystemClock.elapsedRealtime()
-        val callActive = CallState.isCallActive(audioModeOrNormal(), MicRecorder.holdsCommunicationMode)
-        val observed = SelfModeCallRaisePolicy.observe(episode, nowMs, callActive)
-        val action = SelfModeCallRaisePolicy.decide(
-            nowMs = nowMs,
-            episode = observed,
-            callActive = callActive,
-            isForeground = isForeground,
-            pipActive = App.isPiPActive,
-        )
-        val reason = SelfModeCallRaisePolicy.describe(action, observed, callActive, isForeground)
-
-        val next = when (action) {
-            SelfModeCallRaisePolicy.Action.DONE -> {
-                AppLog.i("AapProjectionActivity: call raise finished - $reason")
-                callRaiseEpisode = null
-                return
-            }
-            SelfModeCallRaisePolicy.Action.RAISE -> {
-                AppLog.i("AapProjectionActivity: raising the projection - $reason")
-                requestProjectionRaise()
-                SelfModeCallRaisePolicy.onRaised(observed, nowMs, callActive).also {
-                    lastCallRaiseAttempts = it.attempts
-                    lastCallRaiseAtMs = nowMs
-                }
-            }
-            SelfModeCallRaisePolicy.Action.WAIT -> observed
-        }
-        callRaiseEpisode = next
-        watchdogHandler.postDelayed(callRaiseTick, SelfModeCallRaisePolicy.nextTickDelayMs(next))
-    }
-
-    /** The service owns the overlay trampoline, and a paused activity cannot start itself. */
-    private fun requestProjectionRaise() {
-        sendBroadcast(Intent(AapService.ACTION_RAISE_PROJECTION).apply { setPackage(packageName) })
-    }
-
-    private fun audioModeOrNormal(): Int = try {
-        (getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).mode
-    } catch (e: Exception) {
-        AppLog.w("AapProjectionActivity: Could not read the audio mode: ${e.message}")
-        android.media.AudioManager.MODE_NORMAL
-    }
-
-    /**
-     * The second way into an episode: a call that only registers after the cover.
-     *
-     * Exact where the confirm window is a guess, and it is what catches an outgoing call whose
-     * dialling outlasts the window. API 31+; below it the window is the whole story.
-     */
-    // Untyped on purpose: the listener interface is API 31, and naming it here fails to resolve
-    // the whole class on Android 8 with a NoClassDefFoundError the guards below cannot prevent.
-    private var audioModeListener: Any? = null
-
-    private fun registerAudioModeListener() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        try {
-            val listener = android.media.AudioManager.OnModeChangedListener { mode ->
-                val callish = CallState.isCallActive(mode, MicRecorder.holdsCommunicationMode) ||
-                    CallState.isCallStarting(mode)
-                if (!isForeground && callish) maybeOpenCallRaiseEpisode(fromModeChange = true)
-            }
-            (getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager)
-                .addOnModeChangedListener(ContextCompat.getMainExecutor(this), listener)
-            audioModeListener = listener
-        } catch (e: Exception) {
-            AppLog.w("AapProjectionActivity: Could not watch the audio mode: ${e.message}")
-        }
-    }
-
-    private fun unregisterAudioModeListener() {
-        val listener = audioModeListener ?: return
-        audioModeListener = null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        try {
-            (getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager)
-                .removeOnModeChangedListener(listener as android.media.AudioManager.OnModeChangedListener)
-        } catch (_: Exception) {
-        }
-    }
-
-    override fun onUserLeaveHint() {
-        // Optional: Auto-enter PiP if user presses home
-
-        // For now, we only enter via dialog as requested.
-        // Also the one signal that the next onPause is the user's own doing, so the call raise
-        // below never argues with someone who chose to leave.
-        userLeftDeliberately = true
-        super.onUserLeaveHint()
     }
 
     private val commManager get() = App.provide(this).commManager
@@ -2273,7 +1630,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         if (ProjectionKeyPolicy.isHomeKey(event.keyCode)) {
             if (action == KeyEvent.ACTION_DOWN) {
                 AppLog.i("AapProjectionActivity: KEYCODE_HOME pressed -> returning to App Home")
-                returnToAppHome(this)
+                minimizeToHome(this)
             }
             return true
         }
@@ -2295,7 +1652,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         if (ProjectionKeyPolicy.isHomeKey(keyCode)) {
             if (isPress) {
                 AppLog.i("AapProjectionActivity: KEYCODE_HOME broadcast received -> returning to App Home")
-                returnToAppHome(this)
+                minimizeToHome(this)
             }
             return
         }
@@ -2325,13 +1682,9 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         ownedSurface = null
         isSurfaceSet = false
         super.onDestroy()
-        autoStartOfferTimer?.cancel()
-        autoStartOfferTimer = null
         HeadUnitScreenConfig.onMarginsDiverged = null
         HeadUnitScreenConfig.onFallbackAdopted = null
         HeadUnitScreenConfig.clearAnnouncedMargins()
-        closeCallRaiseEpisode("the projection is going away")
-        unregisterAudioModeListener()
         if (isFinishReceiverRegistered) {
             unregisterReceiver(finishReceiver)
             isFinishReceiverRegistered = false
@@ -2344,8 +1697,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         // overlay is still up (early connection failure, system kill,
         // configuration change before first frame), the VideoView's surface
         // and the Ken Burns animator outlive the view hierarchy briefly.
-        // stopCustomLoadingMedia releases both.
-        stopCustomLoadingMedia()
         performanceOverlay.release()
         AppLog.i("AapProjectionActivity.onDestroy called. isFinishing=$isFinishing")
         App.isPiPActive = false
@@ -2368,15 +1719,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         const val EXTRA_FOCUS = "focus"
         @Volatile var isForeground = false
 
-        /**
-         * Optional one-shot override for the loading-screen status text. Set by
-         * MainActivity when it begins an auto-connect with a context-specific
-         * label (e.g. "Connecting to Pixel 8…" from the Nearby selector). Read
-         * and cleared by [setupCustomLoadingScreen] on the next launch so the
-         * value can't leak into a subsequent connection attempt.
-         */
-        @Volatile var pendingStatusText: String? = null
-
         fun intent(context: Context): Intent {
             val aapIntent = Intent(context, AapProjectionActivity::class.java)
             aapIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -2395,16 +1737,6 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
             }
         }
 
-        fun returnToAppHome(context: Context) {
-            try {
-                val mainIntent = Intent(context, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                }
-                context.startActivity(mainIntent)
-            } catch (e: Exception) {
-                AppLog.w("[AapProjectionActivity] returnToAppHome failed: ${e.message}")
-            }
-        }
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)

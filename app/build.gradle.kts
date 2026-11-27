@@ -94,8 +94,8 @@ android {
         applicationId = "com.andrerinas.headunitrevived"
         minSdk = 16
         targetSdk = 36
-        versionCode = 119
-        versionName = "3.5.0-belgee.1"
+        versionCode = 120
+        versionName = "3.5.0-belgee.2"
         setProperty("archivesBaseName", "${applicationId}_${versionName}")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         multiDexEnabled = true
@@ -202,7 +202,6 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.8.2")
     implementation("androidx.fragment:fragment-ktx:1.6.2")
     implementation("androidx.media:media:1.6.0")
-    implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("com.google.android.material:material:1.10.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.startup:startup-runtime:1.1.1")
@@ -223,18 +222,11 @@ dependencies {
     // Multidex
     implementation("androidx.multidex:multidex:2.0.1")
 
-    // Navigation Component
-    implementation("androidx.navigation:navigation-fragment-ktx:2.3.5")
-    implementation("androidx.navigation:navigation-ui-ktx:2.3.5")
 
     // DexMaker for runtime subclassing (Hotspot Fix)
     implementation("com.linkedin.dexmaker:dexmaker:2.28.3")
 
-    // Glide for image/GIF loading (custom loading screen)
-    implementation("com.github.bumptech.glide:glide:4.16.0")
 
-    // ZXing for QR Code generation
-    implementation("com.google.zxing:core:3.5.3")
 
     // Shizuku for root / shell access
     implementation("dev.rikka.shizuku:api:13.1.5")

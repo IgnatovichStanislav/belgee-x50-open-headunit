@@ -122,17 +122,6 @@
 
         </activity>
 
-        <!-- Legacy explicit links from the projection return to the car launcher. -->
-        <activity android:name=".app.ReturnToCarHomeActivity"
-            android:exported="false" android:noHistory="true"
-            android:theme="@android:style/Theme.NoDisplay" />
-        <activity-alias android:name=".main.MainActivity"
-            android:exported="false" android:targetActivity=".app.ReturnToCarHomeActivity" />
-        <activity-alias android:name=".main.SettingsActivity"
-            android:exported="false" android:targetActivity=".app.ReturnToCarHomeActivity" />
-        <activity-alias android:name=".main.OnboardingActivity"
-            android:exported="false" android:targetActivity=".app.ReturnToCarHomeActivity" />
-
         <service
             android:name=".aap.AapService"
             android:exported="false"
@@ -144,9 +133,6 @@
             </intent-filter>
         </service>
         <service android:name=".location.GpsLocationService" />
-        <service
-            android:name=".main.FloatingButtonService"
-            android:exported="false" />
 
         <receiver android:name=".automation.AutomationReceiver" android:exported="true">
             <intent-filter>
@@ -161,10 +147,6 @@
             </intent-filter>
         </receiver>
 
-        <activity
-            android:name=".connection.self.PermissionTrampolineActivity"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

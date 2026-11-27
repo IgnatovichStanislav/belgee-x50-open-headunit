@@ -21,8 +21,6 @@ import com.andrerinas.openheadunit.utils.AppLog
 import com.andrerinas.openheadunit.utils.AppThemeManager
 import com.andrerinas.openheadunit.utils.Settings
 import android.os.SystemClock
-import com.andrerinas.openheadunit.main.AppDrawerFragment
-import com.andrerinas.openheadunit.main.FloatingButtonManager
 import java.io.File
 
 class App : Application(), Application.ActivityLifecycleCallbacks {
@@ -42,25 +40,6 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
         super.onCreate()
         instance = this
         registerActivityLifecycleCallbacks(this)
-
-        try {
-            val packageReceiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    AppDrawerFragment.invalidateCache()
-                }
-            }
-            val packageFilter = IntentFilter().apply {
-                addAction(Intent.ACTION_PACKAGE_ADDED)
-                addAction(Intent.ACTION_PACKAGE_REMOVED)
-                addAction(Intent.ACTION_PACKAGE_CHANGED)
-                addDataScheme("package")
-            }
-            ContextCompat.registerReceiver(this, packageReceiver, packageFilter, ContextCompat.RECEIVER_EXPORTED)
-        } catch (e: Exception) {
-            AppLog.w("App", "Failed to register package change receiver", e)
-        }
-
-
 
         // Enable vector drawable support on older Android versions
         AppCompatDelegate.setCompatVectorFromResourcesEnabled(true)
@@ -179,7 +158,6 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
         startedActivityCount++
         if (startedActivityCount == 1) {
             hasStartedActivity = true
-            FloatingButtonManager.onAppForegroundChanged(this, isForeground = true)
         }
     }
     override fun onActivityResumed(activity: Activity) {}
@@ -189,7 +167,6 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
         if (startedActivityCount <= 0) {
             startedActivityCount = 0
             hasStartedActivity = false
-            FloatingButtonManager.onAppForegroundChanged(this, isForeground = false)
         }
     }
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}

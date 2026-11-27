@@ -43,14 +43,12 @@ class CarLauncherSettingsPolicyTest {
 
         `when`(mockPrefs.getBoolean(eq(Settings.KEY_ENABLE_CAR_LAUNCHER), eq(false))).thenReturn(false)
         `when`(mockPrefs.getBoolean(eq("kill-on-disconnect"), eq(false))).thenReturn(true)
-        `when`(mockPrefs.getBoolean(eq("reopen-on-reconnection"), eq(true))).thenReturn(true)
         `when`(mockPrefs.getInt(eq("aa-exit-action"), eq(Settings.ExitAction.DISCONNECT.value)))
             .thenReturn(Settings.ExitAction.OEM_LAUNCHER.value)
 
         val settings = Settings(mockContext)
         assertFalse(settings.isCarLauncherActive)
         assertTrue(settings.killOnDisconnect)
-        assertTrue(settings.reopenOnReconnection)
         assertEquals(Settings.ExitAction.OEM_LAUNCHER, settings.aaExitAction)
     }
 
@@ -67,7 +65,6 @@ class CarLauncherSettingsPolicyTest {
         `when`(mockPrefs.getBoolean(eq(Settings.KEY_ENABLE_CAR_LAUNCHER), eq(false))).thenReturn(true)
         // Stored settings that would conflict or cause unwanted behavior
         `when`(mockPrefs.getBoolean(eq("kill-on-disconnect"), eq(false))).thenReturn(true)
-        `when`(mockPrefs.getBoolean(eq("reopen-on-reconnection"), eq(true))).thenReturn(true)
         `when`(mockPrefs.getInt(eq("aa-exit-action"), eq(Settings.ExitAction.DISCONNECT.value)))
             .thenReturn(Settings.ExitAction.OEM_LAUNCHER.value)
 
@@ -75,12 +72,10 @@ class CarLauncherSettingsPolicyTest {
         assertTrue(settings.isCarLauncherActive)
         // Overrides applied:
         assertFalse(settings.killOnDisconnect)
-        assertFalse(settings.reopenOnReconnection)
         // OEM_LAUNCHER is mapped to APP_HOME:
         assertEquals(Settings.ExitAction.APP_HOME, settings.aaExitAction)
         // Raw preferences are preserved:
         assertTrue(settings.rawKillOnDisconnect)
-        assertTrue(settings.rawReopenOnReconnection)
         assertEquals(Settings.ExitAction.OEM_LAUNCHER, settings.rawAaExitAction)
     }
 }

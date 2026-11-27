@@ -1,6 +1,5 @@
 package com.andrerinas.openheadunit.connection.usb
 
-import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.SystemClock
@@ -10,14 +9,12 @@ import com.andrerinas.openheadunit.App
 import com.andrerinas.openheadunit.R
 import com.andrerinas.openheadunit.aap.AapService
 import com.andrerinas.openheadunit.aap.AapTransport
-import com.andrerinas.openheadunit.connection.AutoConnectHoldPolicy
 import com.andrerinas.openheadunit.connection.CommManager
 import com.andrerinas.openheadunit.connection.ConnectionArbiter
 import com.andrerinas.openheadunit.connection.ConnectionPriorityPolicy.Owner
 import com.andrerinas.openheadunit.connection.ConnectionPriorityPolicy.Tier
 import com.andrerinas.openheadunit.connection.ConnectionStage
 import com.andrerinas.openheadunit.connection.ConnectionStageTracker
-import com.andrerinas.openheadunit.main.SettingsActivity
 import com.andrerinas.openheadunit.utils.AppLog
 import com.andrerinas.openheadunit.utils.ConnectionIssue
 import com.andrerinas.openheadunit.utils.ConnectionIssues
@@ -450,28 +447,7 @@ class UsbLauncherManager(val service: AapService) {
         if (commManager.deferUsbCheckForConnectionAttempt()) return
 
         val tier = if (userRequested) Tier.USER else Tier.USB
-        when (AutoConnectHoldPolicy.decide(
-            settingsVisible = SettingsActivity.isVisible,
-            sessionLive = false, // Returned above.
-            cancelledByUser = cancelledByUser,
-            userRequested = userRequested,
-            // Save already requested this reconnection. Keep the ordinary cancel check and
-            // foreground policy; only the settings-screen hold is lifted for this scan.
-            settingsRestart = settingsRestart != null,
-        )) {
-            AutoConnectHoldPolicy.Verdict.HOLD_FOR_SETTINGS -> {
-                AppLog.i("UsbLauncher: USB auto-connect held while the settings screen is open; " +
-                    "checking again when it closes.")
-                service.holdUsbCheckForSettings()
-                return
-            }
-            AutoConnectHoldPolicy.Verdict.CANCELLED_BY_USER -> {
-                AppLog.i("UsbLauncher: USB auto-connect refused: the status pill's X holds it " +
-                    "until the USB button.")
-                return
-            }
-            AutoConnectHoldPolicy.Verdict.PROCEED -> Unit
-        }
+        if (cancelledByUser && !userRequested) return
 
         val usbManager = UsbDeviceCompat.usbManager(service) ?: run {
             if (!noUsbServiceLogged) AppLog.i("UsbLauncher: this unit has no USB service; USB connections are unavailable")

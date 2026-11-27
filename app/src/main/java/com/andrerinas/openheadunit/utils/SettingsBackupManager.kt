@@ -533,7 +533,6 @@ object SettingsBackupManager {
         Settings.syncListenForUsbDevicesToDeviceStorage(context, settings.listenForUsbDevices)
         Settings.syncAutoStartBtMacsToDeviceStorage(context, settings.autoStartBluetoothDeviceMacs)
         Settings.syncUsbBlacklistToDeviceStorage(context, settings.usbBlacklist)
-        Settings.setUsbAttachedActivityEnabled(context, settings.listenForUsbDevices)
         AppThemeManager.reapply(context, settings)
     }
 }

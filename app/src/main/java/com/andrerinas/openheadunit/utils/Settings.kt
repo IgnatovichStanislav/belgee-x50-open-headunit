@@ -18,7 +18,6 @@ import com.andrerinas.openheadunit.decoder.video.DeviceMemoryProfile
 import com.andrerinas.openheadunit.decoder.audio.PlaybackFocusPolicy
 import com.andrerinas.openheadunit.aap.VehicleTypePolicy
 import com.andrerinas.openheadunit.aap.protocol.proto.Control
-import com.andrerinas.openheadunit.app.UsbAttachedActivity
 import com.andrerinas.openheadunit.connection.usb.UsbBlacklistPolicy
 import com.andrerinas.openheadunit.connection.usb.UsbDeviceCompat
 import com.andrerinas.openheadunit.connection.wifi.direct.GroupIdentityStability
@@ -1354,14 +1353,6 @@ class Settings(private val context: Context) {
         get() = prefs.getBoolean("show-toast-messages", true)
         set(value) { prefs.edit().putBoolean("show-toast-messages", value).apply() }
 
-    var reopenOnReconnection: Boolean
-        get() = false
-        set(value) { rawReopenOnReconnection = value }
-
-    var rawReopenOnReconnection: Boolean
-        get() = prefs.getBoolean("reopen-on-reconnection", true)
-        set(value) { prefs.edit().putBoolean("reopen-on-reconnection", value).apply() }
-
     var autoConnectPriorityOrder: List<String>
         get() {
             val stored = prefs.getString("auto-connect-priority-order", null)
@@ -2032,19 +2023,6 @@ class Settings(private val context: Context) {
             }
         }
 
-
-        fun setUsbAttachedActivityEnabled(context: Context, enabled: Boolean) {
-            val component = ComponentName(context, UsbAttachedActivity::class.java)
-            val newState = if (enabled)
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            else
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            if (context.packageManager.getComponentEnabledSetting(component) != newState) {
-                context.packageManager.setComponentEnabledSetting(
-                    component, newState, PackageManager.DONT_KILL_APP
-                )
-            }
-        }
 
         /**
          * Reads the Bluetooth auto-start MAC from device-protected storage (API 24+),

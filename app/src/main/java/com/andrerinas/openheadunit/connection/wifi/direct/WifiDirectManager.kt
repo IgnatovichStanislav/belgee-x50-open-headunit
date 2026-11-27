@@ -40,7 +40,6 @@ import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.NativeHandoffP
 import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.SoftApAddressRecord
 import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.SoftApBssidPolicy
 import com.andrerinas.openheadunit.connection.wifi.modes.nativeaa.SoftApEndpointStabilityPolicy
-import com.andrerinas.openheadunit.main.MainActivity
 import com.andrerinas.openheadunit.utils.AppLog
 import com.andrerinas.openheadunit.utils.ScreenPower
 import com.andrerinas.openheadunit.utils.ConnectionIssue
@@ -1929,14 +1928,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
             } catch (e2: Exception) {}
         }
 
-        handler.postDelayed({
-            try {
-                val intent = Intent(context, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                }
-                context.startActivity(intent)
-            } catch (e: Exception) {}
-        }, 800L)
+
     }
 
     /**

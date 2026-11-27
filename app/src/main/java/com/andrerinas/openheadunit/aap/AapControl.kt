@@ -62,7 +62,7 @@ internal class AapControlMedia(
                         }
                         Settings.ExitAction.APP_HOME -> {
                             AppLog.i("ExitAction: Returning to App Home")
-                            AapProjectionActivity.returnToAppHome(ctx)
+                            AapProjectionActivity.minimizeToHome(ctx)
                         }
                         Settings.ExitAction.DISCONNECT -> {
                             AppLog.i("ExitAction: Disconnecting projection session")
