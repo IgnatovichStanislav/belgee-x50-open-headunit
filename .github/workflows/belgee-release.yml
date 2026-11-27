@@ -47,7 +47,8 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$signer" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out dist/belgee-x50-open-headunit.apk "${apks[0]}"
-          "$signer" verify --verbose --print-certs dist/belgee-x50-open-headunit.apk
+          cert=$("$signer" verify --print-certs dist/belgee-x50-open-headunit.apk)
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 350b62d9b72a5d7974cc63465e9ab6b8f391ae25223c13113f4044da7d7d18c2' <<< "$cert"
       - uses: actions/upload-artifact@v4
         with:
           name: belgee-x50-open-headunit-release
