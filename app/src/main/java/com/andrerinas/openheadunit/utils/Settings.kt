@@ -1032,21 +1032,7 @@ class Settings(private val context: Context) {
 
     // 0 = Manual, 1 = Auto (Headunit Server), 2 = Helper (Wifi Launcher), 3 = Native AA
     var wifiConnectionMode: WifiLauncherMode
-        get() {
-            // Migration: Check if old helper boolean exists
-            if (prefs.contains("wifi-launcher-mode")) {
-                val old = prefs.getBoolean("wifi-launcher-mode", false)
-                val newMode = if (old) 2 else 1
-                prefs.edit().putInt("wifi-connection-mode", newMode).remove("wifi-launcher-mode").apply()
-                return WifiLauncherMode.byIdOrDefault(newMode)
-            }
-            // Migration: Check if native-aa-wireless was true
-            if (prefs.getBoolean("native-aa-wireless", false)) {
-                prefs.edit().putInt("wifi-connection-mode", 3).remove("native-aa-wireless").apply()
-                return WifiLauncherMode.NATIVE
-            }
-            return WifiLauncherMode.byIdOrDefault(prefs.getInt("wifi-connection-mode", -1))
-        }
+        get() = WifiLauncherMode.MANUAL
         set(value) { prefs.edit().putInt("wifi-connection-mode", value.id).apply() }
 
     var videoCodec: String
@@ -1369,10 +1355,7 @@ class Settings(private val context: Context) {
         set(value) { prefs.edit().putBoolean("show-toast-messages", value).apply() }
 
     var reopenOnReconnection: Boolean
-        get() {
-            if (isCarLauncherActive) return false
-            return rawReopenOnReconnection
-        }
+        get() = false
         set(value) { rawReopenOnReconnection = value }
 
     var rawReopenOnReconnection: Boolean

@@ -3,6 +3,7 @@ package com.andrerinas.openheadunit.automation
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.andrerinas.openheadunit.contract.HeadUnitCommand
 import com.andrerinas.openheadunit.App
 import com.andrerinas.openheadunit.utils.AppLog
 import org.json.JSONObject
@@ -17,6 +18,7 @@ class AutomationReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
+        if (action != HeadUnitCommand.ACTION_QUERY_STATE && action != HeadUnitCommand.ACTION_RAISE_PROJECTION) return
         AppLog.i("AutomationReceiver: $action")
 
         val effects = AutomationCommandPolicy.effectsFor(

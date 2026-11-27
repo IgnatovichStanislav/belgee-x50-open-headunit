@@ -1108,9 +1108,6 @@ class AapService : Service() {
             override fun release() = demoteAfterMicrophone()
         }
 
-        // Handle immediate WiFi auto-start check (e.g. if already connected on boot/wake)
-        WifiAutoStartReceiver.checkAndStart(this)
-
         // Initialize MediaSession early and set it active immediately if allowed by policy.
         // This ensures media button routing works even BEFORE an AA connection in remote mode,
         // which is critical for keymap configuration and early button presses.
@@ -1133,21 +1130,7 @@ class AapService : Service() {
         syncLogBackendState()
 
 
-        // Decided here as well as inside initWifiMode() so a paused start skips the wait-for-WiFi
-        // machinery entirely rather than setting it up and being turned away at the end of it.
-        // Before wireless, not after. A device the USB rules accept starts a switch here, and
-        // initWifiModeWithOptionalWait() then stands back for it; one they reject stakes nothing
-        // and wireless arms as it always did.
         usbLauncherManager.checkAlreadyConnected()
-
-        if (applyBootLoopGuard()) {
-            AppLog.w("AapService: Wireless bring-up paused by the boot-loop guard. USB and the rest of the app are unaffected.")
-        } else {
-            initWifiModeWithOptionalWait()
-        }
-        scheduleBootLoopStrikeClear()
-        registerNetworkMonitor()
-        FloatingButtonManager.update(this)
     }
 
     /** Enables Android Automotive UI mode so the system uses car-optimised layouts. */
@@ -2067,7 +2050,6 @@ class AapService : Service() {
     private fun registerReceivers() {
         ConnectionArbiter.actions = arbiterActions
         usbLauncherManager.register()
-        stationScanMonitor.start(this)
         ContextCompat.registerReceiver(
             this, nightModeUpdateReceiver,
             IntentFilter(ACTION_REQUEST_NIGHT_MODE_UPDATE),
@@ -2093,26 +2075,6 @@ class AapService : Service() {
             ContextCompat.RECEIVER_EXPORTED
         )
         AppLog.i("Registered runtime MEDIA_BUTTON receiver")
-
-        // WiFi Auto-start: Dynamic registration for reliability on Android 8+
-        wifiAutoStartReceiver = WifiAutoStartReceiver()
-        ContextCompat.registerReceiver(
-            this, wifiAutoStartReceiver,
-            IntentFilter(android.net.wifi.WifiManager.NETWORK_STATE_CHANGED_ACTION),
-            ContextCompat.RECEIVER_EXPORTED
-        )
-        AppLog.i("Registered dynamic WiFi Auto-start receiver")
-
-        // Below Lollipop registerNetworkMonitor() returns without registering anything, so without
-        // this a unit that rejoins the phone's hotspot waits out the discovery timer instead.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            ContextCompat.registerReceiver(
-                this, legacyWifiJoinReceiver,
-                IntentFilter(WifiManager.NETWORK_STATE_CHANGED_ACTION),
-                ContextCompat.RECEIVER_EXPORTED
-            )
-            AppLog.i("Registered pre-Lollipop WiFi join receiver")
-        }
 
         // Wake detection receiver: catches SCREEN_ON, SCREEN_OFF, POWER_CONNECTED,
         // and all known OEM boot/ACC intents. Enables hibernate wake detection on
@@ -2163,17 +2125,7 @@ class AapService : Service() {
         )
         AppLog.i("Registered wake detection receiver (${wakeFilter.countActions()} actions)")
 
-        // Registered whether or not a device is chosen: the list can change while the service
-        // runs, and the handler returns on its first line when it is empty.
-        ContextCompat.registerReceiver(
-            this, btAutoDisconnectReceiver,
-            IntentFilter().apply {
-                addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)
-                addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
-            },
-            ContextCompat.RECEIVER_EXPORTED
-        )
-        AppLog.i("Registered Bluetooth auto-disconnect receiver")
+
     }
 
     /**
